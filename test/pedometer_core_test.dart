@@ -210,7 +210,7 @@ void main() {
     });
 
     test('cycling mode never adds steps', () {
-      final gate = CadenceGate()..mode = GateMode.cycling;
+      final gate = CadenceGate()..mode = GateMode.off;
       expect(session(gate, spm: 120, every: 1).$2, 0);
       expect(session(gate, spm: 120, every: 10).$2, 0);
     });

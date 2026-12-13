@@ -21,8 +21,8 @@ enum GateMode {
   /// cardio machine as cycling) and the shake veto are ignored.
   workout,
 
-  /// Cycling workout: pedalling must never be counted as steps.
-  cycling,
+  /// Nothing is counted: a cycling workout, or the user paused counting.
+  off,
 }
 
 class GateDecision {
@@ -131,12 +131,33 @@ class CadenceGate {
   bool get vehicleDetected => _mode == GateMode.passive && _contextBlocks && !_override;
 
   DateTime? _modeSince;
+  DateTime? _offFrom;
+  DateTime? _offTo;
+
+  /// The last finished stretch in [GateMode.off]. The sensor may report its
+  /// steps later, in one reading with steps that do count.
+  void setOffInterval(DateTime? from, DateTime? to) {
+    _offFrom = from;
+    _offTo = to;
+  }
+
+  /// Share (0..1) of [start]..[end] that was not switched off.
+  double _countedShare(DateTime start, DateTime end) {
+    final from = _offFrom, to = _offTo;
+    final total = end.difference(start).inMilliseconds;
+    if (from == null || to == null || total <= 0) return 1;
+    final a = from.isAfter(start) ? from : start;
+    final b = to.isBefore(end) ? to : end;
+    final off = b.difference(a).inMilliseconds;
+    return off <= 0 ? 1 : 1 - off / total;
+  }
 
   set mode(GateMode m) => setMode(m);
 
   /// Switches the mode as of [since] (the workout's start).
   void setMode(GateMode m, [DateTime? since]) {
     if (m == _mode) return;
+    if (_mode == GateMode.off) setOffInterval(_modeSince, since);
     _mode = m;
     _modeSince = since;
     _endBout();
@@ -206,7 +227,7 @@ class CadenceGate {
   GateDecision addSteps(int delta, DateTime at) {
     if (delta <= 0) return GateDecision.none;
 
-    if (_mode == GateMode.cycling) {
+    if (_mode == GateMode.off) {
       _lastEvent = at;
       return GateDecision(0, delta);
     }
@@ -314,8 +335,8 @@ class CadenceGate {
   int acceptBacklog(int delta, Duration sinceLastReading, [DateTime? at]) {
     if (delta <= 0) return 0;
     if (sinceLastReading < validationWindow) return 0;
-    if (_mode == GateMode.cycling) {
-      // Keep only the steps walked before the ride started.
+    if (_mode == GateMode.off) {
+      // Keep only the steps walked before counting was switched off.
       final since = _modeSince;
       if (at == null || since == null) return 0;
       final before = since.difference(at.subtract(sinceLastReading)).inMilliseconds;
@@ -326,7 +347,8 @@ class CadenceGate {
     // Events may have been taken up to ~10 s before the previous reading.
     final slackSpm = delta / ((sinceLastReading.inMilliseconds + 10000) / 60000);
     if (slackSpm > maxSpm) return 0;
-    var accepted = delta;
+    var accepted = at == null ? delta : (delta * _countedShare(at.subtract(sinceLastReading), at)).round();
+    if (accepted <= 0) return 0;
     if (vehicleDetected && spm < _overrideSpm) {
       final since = _blockedSince;
       if (at != null && since != null) {
@@ -334,7 +356,7 @@ class CadenceGate {
         final before = since.difference(start);
         if (before > Duration.zero) {
           // Walked first, then got on: keep the share from before the ride.
-          accepted = (delta * before.inMilliseconds / sinceLastReading.inMilliseconds).round().clamp(0, delta);
+          accepted = (accepted * before.inMilliseconds / sinceLastReading.inMilliseconds).round().clamp(0, accepted);
         } else if (sinceLastReading <= contextTtl) {
           if (spm >= minSpm) _held += delta;
           return 0;

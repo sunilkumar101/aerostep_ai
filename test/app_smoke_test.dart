@@ -71,7 +71,7 @@ void main() {
       }
     });
 
-    for (final route in [AeroRoutes.coach, AeroRoutes.liveWalk, AeroRoutes.widgets, AeroRoutes.unlock]) {
+    for (final route in [AeroRoutes.coach, AeroRoutes.liveWalk, AeroRoutes.widgets, AeroRoutes.unlock, AeroRoutes.settings]) {
       testWidgets('$route renders ($theme)', (tester) async {
         final c = await pumpApp(tester, onboarded: true, theme: theme);
         c.read(routerProvider).push(route);

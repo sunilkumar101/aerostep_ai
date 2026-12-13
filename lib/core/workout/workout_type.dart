@@ -17,7 +17,7 @@ enum WorkoutType {
   run('Run', Icons.directions_run_rounded, GateMode.workout),
   treadmill('Treadmill', Icons.fitness_center_rounded, GateMode.workout),
   elliptical('Elliptical', Icons.sync_alt_rounded, GateMode.workout),
-  cycling('Cycling', Icons.directions_bike_rounded, GateMode.cycling);
+  cycling('Cycling', Icons.directions_bike_rounded, GateMode.off);
 
   const WorkoutType(this.label, this.icon, this.gateMode);
   final String label;

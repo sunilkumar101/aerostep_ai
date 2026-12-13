@@ -73,6 +73,13 @@ class StepEngine {
   /// Today's steady steps that looked like a ride; the user decides about them.
   static const heldDayKey = 'held_steps_day';
   static const heldStepsKey = 'held_steps';
+
+  /// The next reading becomes the new starting point.
+  static Future<void> forgetBaseline(SharedPreferences prefs) async {
+    await prefs.remove(_lastRawKey);
+    await prefs.remove(_lastRawAtKey);
+  }
+
   final _rawQueue = <(int, DateTime)>[];
   Timer? _flushTimer;
   Future<void> _flushing = Future.value();

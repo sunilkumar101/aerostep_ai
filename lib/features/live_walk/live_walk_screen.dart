@@ -62,7 +62,7 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
     if (kAeroDemoMode) {
       final now = DateTime.now();
       _demo = WorkoutSession(
-        type: WorkoutType.walk,
+        type: _picked,
         effort: Effort.moderate,
         startedAt: now,
         accumulated: const Duration(minutes: 34, seconds: 12),

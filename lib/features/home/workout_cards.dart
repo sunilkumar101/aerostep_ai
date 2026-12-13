@@ -8,6 +8,7 @@ import '../../app/routes.dart';
 import '../../core/pedometer/pedometer_controller.dart';
 import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
+import '../../core/state/counting_pause.dart';
 import '../../core/workout/workout_session.dart';
 import '../../design_system/design_system.dart';
 import '../live_walk/workout_pickers.dart';
@@ -96,6 +97,45 @@ class _RunningCardState extends State<_RunningCard> {
           ),
           const SizedBox(width: 8),
           Text('Open', style: AeroText.bodyMd.copyWith(color: p.accentText, fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown while the user has counting paused, so it is never forgotten.
+class CountingPausedCard extends ConsumerWidget {
+  const CountingPausedCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final since = ref.watch(countingPauseProvider);
+    if (since == null) return const SizedBox.shrink();
+    final p = context.aero;
+    return BentoCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Icon(Icons.pause_circle_filled_rounded, size: 32, color: p.accentText),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Counting is paused', style: AeroText.titleMd.copyWith(color: p.text, fontWeight: FontWeight.w800)),
+                Text(
+                  'Since ${TimeOfDay.fromDateTime(since).format(context)}',
+                  style: AeroText.bodyMd.copyWith(color: p.textMuted, fontSize: 14),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          AeroPillButton(
+            label: 'Resume',
+            height: 44,
+            onPressed: () => ref.read(countingPauseProvider.notifier).set(paused: false),
+          ),
         ],
       ),
     );

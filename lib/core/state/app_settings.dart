@@ -107,6 +107,12 @@ class UserProfileNotifier extends Notifier<UserProfile> {
     _p.setDouble('weight_kg', kg);
   }
 
+  void setStride(double metres) {
+    if (metres < 0.3 || metres > 1.3) return;
+    state = state.copyWith(strideLengthM: metres);
+    _p.setDouble('stride_m', metres);
+  }
+
   void completeOnboarding() {
     state = state.copyWith(onboarded: true);
     _p.setBool('onboarded', true);

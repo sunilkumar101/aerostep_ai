@@ -70,7 +70,7 @@ void main() {
     });
 
     test('before-ride steps in a late reading are kept, pedalling is not', () {
-      final gate = CadenceGate()..setMode(GateMode.cycling, t0.add(const Duration(minutes: 10)));
+      final gate = CadenceGate()..setMode(GateMode.off, t0.add(const Duration(minutes: 10)));
       expect(gate.acceptBacklog(1000, const Duration(minutes: 20), t0.add(const Duration(minutes: 20))), 500);
       expect(gate.acceptBacklog(800, const Duration(minutes: 8), t0.add(const Duration(minutes: 30))), 0);
     });

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/notifications/reminders.dart';
 import '../core/pedometer/pedometer_controller.dart';
 import '../core/state/app_settings.dart';
 import '../core/workout/workout_session.dart';
@@ -32,6 +33,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!kAeroDemoMode) ref.read(workoutSessionProvider);
       ref.read(pedometerControllerProvider).start();
+      ref.read(reminderProvider.notifier).apply();
     });
   }
 

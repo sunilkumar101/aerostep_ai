@@ -147,6 +147,12 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] Weight can be entered (header > profile); calories assumed 70 kg for everyone before
 - [x] AI consent lists everything that is sent and is asked again; privacy policy matches. Water no longer carries over past midnight
 - [x] Pro card says it is planned and cannot be bought
-- [x] 125 tests pass; every tab checked on Oppo CPH1937
-- [ ] Before release: re-render store screenshots and check the listing text against the new screens
+- [x] 141 tests pass; every tab checked on Oppo CPH1937
+- [x] Store screenshots re-rendered and listing text checked against the new screens
 - [x] Competitor research: `reports/Pedometer app competitor gaps.md` (local only, git-ignored)
+- [x] Dock tabs show their names; Settings screen (gear on Home): profile, goal, step length, pause counting, add/remove steps, walk and water reminders, backup / restore / CSV, version
+- [x] Android cloud backup of activity data switched off, as the policy and listing promise; phone-to-phone transfer still works and no longer counts another phone's sensor total
+- [x] On device: reminder arrived on time with the app in the background, backup reaches the share sheet, file picker opens. NOT checked on device: picking a real file to restore (logic covered by tests)
+- [x] Store screenshots, feature graphic, full description (under 4,000 characters) and privacy policy updated for 1.0.3; signed `app-release.aab` (versionCode 4) built
+- [ ] Promo video still shows the old screens; re-render before using it
+- [ ] Upload 1.0.3 after the machine test: .aab, 8 screenshots, feature graphic, full description

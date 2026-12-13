@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:aerostep_ai/core/workout/workout_type.dart';
 import 'package:aerostep_ai/app/main_shell.dart';
 import 'package:aerostep_ai/app/shell_state.dart';
 import 'package:aerostep_ai/core/state/app_settings.dart';
@@ -179,7 +180,7 @@ class _FeatureGraphic extends StatelessWidget {
                     child: Text('Shine Tomorrow.', style: AeroText.headlineLg.copyWith(fontSize: 52, height: 1.1, color: Colors.white)),
                   ),
                   const SizedBox(height: 14),
-                  Text('Zero Battery Drain.', style: AeroText.headlineMd.copyWith(fontSize: 26, color: AeroColors.onSurfaceVariant)),
+                  Text('No GPS. Works offline.', style: AeroText.headlineMd.copyWith(fontSize: 26, color: AeroColors.onSurfaceVariant)),
                   const SizedBox(height: 22),
                   const Wrap(spacing: 10, runSpacing: 10, children: [
                     AeroBadge('0% GPS', icon: Icons.gps_off_rounded, background: AeroColors.charcoal, foreground: Colors.white),
@@ -226,40 +227,12 @@ class _FeatureGraphic extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(right: -6, bottom: -18, child: const _WatchDial(size: 150)),
                 ],
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _WatchDial extends StatelessWidget {
-  const _WatchDial({required this.size});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.black,
-        border: Border.all(color: const Color(0xFF3A3A3E), width: size * 0.05),
-        boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 24, offset: Offset(0, 10))],
-      ),
-      child: Stack(alignment: Alignment.center, children: [
-        ProgressRing(value: 0.84, size: size * 0.82, stroke: size * 0.05, gradient: const [AeroColors.tangerine, AeroColors.skyCyan, AeroColors.tangerine], track: const Color(0xFF1F1F22)),
-        Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('10:42', style: AeroText.metricSm.copyWith(color: Colors.white, fontSize: size * 0.17)),
-          Text('8,420', style: AeroText.metricSm.copyWith(color: AeroColors.tangerine, fontSize: size * 0.11)),
-          Text('118 SPM', style: AeroText.labelCaps.copyWith(color: AeroColors.skyCyan, fontSize: size * 0.065)),
-        ]),
-      ]),
     );
   }
 }
@@ -445,13 +418,13 @@ void main() {
   // (file, caption, subtitle, frame dark?, [(dark?, dock tab, sub-view, route widget, scroll-to text)])
   final shots = <(String, String, String, bool, List<(bool, int, int, Widget?, String?)>)>[
     ('01_home', 'Accurate steps.\nZero GPS battery drain.', 'Hardware step sensor • works offline', false, [(false, 0, 0, null, null)]),
-    ('02_tracker_light_dark', 'Warm light or\nespresso dark mode', 'Daily rhythm, distance, energy & gait', false, [(false, 0, 1, null, null), (true, 0, 1, null, null)]),
+    ('02_tracker_light_dark', 'Warm light or\nespresso dark mode', 'Daily rhythm, distance & calories', false, [(false, 0, 1, null, null), (true, 0, 1, null, null)]),
     ('03_analysis', 'Weekly steps &\nactive calories', 'Streak Shields protect your rest days', false, [(false, 1, 0, null, null)]),
-    ('04_live_walk', 'Live walk coach\nwith cadence & pace', 'Auto-pauses in cars, buses & rickshaws', true, [(true, 0, 0, const LiveWalkScreen(), null)]),
+    ('04_live_walk', 'Walk, run, treadmill,\nelliptical or cycling', 'Pick your workout for the right count', true, [(true, 0, 0, const LiveWalkScreen(initialType: WorkoutType.treadmill), null)]),
     ('05_trends', 'Day, week, month\n& year trends', 'See your progress at a glance', false, [(false, 1, 1, null, null)]),
-    ('06_step_bingo', 'Turn your week into\nKinetic Step Bingo', 'Fun 3x3 walking challenges', false, [(false, 3, 0, null, 'Kinetic Step Bingo')]),
-    ('07_coach', 'Stride coach &\nhydration tracker', 'Tips on steps left, water, cadence & rest', false, [(false, 0, 0, const AiCoachHubScreen(), null)]),
-    ('08_widgets', 'Home-screen widgets\n& watch-style dial', '1-tap +250 ml water right from your home screen', true, [(true, 0, 0, const WidgetShowcaseScreen(), null)]),
+    ('06_step_bingo', 'Turn your week into\nKinetic Step Bingo', 'Fills in from your own walks', false, [(false, 3, 0, null, 'Kinetic Step Bingo')]),
+    ('07_coach', 'Walking coach &\nhydration tracker', 'Tips on steps left, water, cadence & rest', false, [(false, 0, 0, const AiCoachHubScreen(), null)]),
+    ('08_widgets', 'Home-screen widgets\nfor steps & water', '1-tap +250 ml water right from your home screen', true, [(true, 0, 0, const WidgetShowcaseScreen(), null)]),
   ];
 
   // Bare phones (transparent background) for the promo video.

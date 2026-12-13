@@ -8,6 +8,7 @@ import '../core/workout/workout_type.dart';
 import '../features/live_walk/live_walk_screen.dart';
 import '../features/onboarding/onboarding_welcome_screen.dart';
 import '../features/onboarding/smart_setup_screen.dart';
+import '../features/settings/settings_screen.dart';
 import '../features/unlock/unlock_pass_screen.dart';
 import '../features/widgets_showcase/widget_showcase_screen.dart';
 import 'main_shell.dart';
@@ -29,6 +30,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: AeroRoutes.home, builder: (_, _) => const MainShell()),
       GoRoute(path: AeroRoutes.coach, builder: (_, _) => const AiCoachHubScreen()),
       GoRoute(path: AeroRoutes.liveWalk, builder: (_, s) => LiveWalkScreen(initialType: s.extra as WorkoutType?)),
+      GoRoute(path: AeroRoutes.settings, builder: (_, _) => const SettingsScreen()),
       GoRoute(path: AeroRoutes.widgets, builder: (_, _) => const WidgetShowcaseScreen()),
       GoRoute(
         path: AeroRoutes.unlock,

@@ -7,4 +7,5 @@ abstract final class AeroRoutes {
   static const liveWalk = '/live-walk';
   static const widgets = '/widgets';
   static const unlock = '/unlock';
+  static const settings = '/settings';
 }

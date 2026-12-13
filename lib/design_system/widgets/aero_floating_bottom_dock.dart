@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../aero_colors.dart';
+import '../aero_typography.dart';
 import 'aero_controls.dart';
 
 class AeroDockItem {
@@ -77,17 +78,40 @@ class _DockTab extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutBack,
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: active ? AeroColors.tangerine : Colors.transparent,
-              boxShadow: active ? const [BoxShadow(color: Color(0x73FF7A2F), blurRadius: 14)] : null,
+          child: SizedBox(
+            width: 56,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutBack,
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: active ? AeroColors.tangerine : Colors.transparent,
+                    boxShadow: active ? const [BoxShadow(color: Color(0x73FF7A2F), blurRadius: 14)] : null,
+                  ),
+                  // Charcoal on tangerine is 7:1; white was 2.6:1.
+                  child: Icon(item.icon, size: 22, color: active ? AeroColors.charcoal : AeroColors.surfaceHighest),
+                ),
+                const SizedBox(height: 2),
+                ExcludeSemantics(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
+                    style: AeroText.caption.copyWith(
+                      color: Colors.white,
+                      fontSize: 11,
+                      height: 1.1,
+                      fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            child: Icon(item.icon, size: 24, color: active ? Colors.white : AeroColors.surfaceHighest),
           ),
         ),
       ),

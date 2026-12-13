@@ -114,6 +114,22 @@ class AeroDatabase extends _$AeroDatabase {
     ];
   }
 
+  /// Phone steps recorded between [from] and [to].
+  Future<int> stepsBetween(DateTime from, DateTime to) async {
+    final rows = await (select(stepBuckets)
+          ..where((t) => t.bucketStartUtc.isBetweenValues(bucketStartMs(from), bucketStartMs(to))))
+        .get();
+    return rows.fold<int>(0, (a, r) => a + r.phoneSteps);
+  }
+
+  /// Backup restore: keep the larger count of each source, never add.
+  Future<void> mergeBucket(int startUtc, int phone, int health, int offsetMinutes) => customStatement(
+        'INSERT INTO step_buckets (bucket_start_utc, phone_steps, health_steps, offset_minutes) VALUES (?, ?, ?, ?) '
+        'ON CONFLICT(bucket_start_utc) DO UPDATE SET '
+        'phone_steps = MAX(phone_steps, excluded.phone_steps), health_steps = MAX(health_steps, excluded.health_steps)',
+        [startUtc, phone, health, offsetMinutes],
+      );
+
   /// Remove up to [steps] phone steps between [from] and [to], newest bucket
   /// first. Used when a machine's own display shows fewer steps than counted.
   Future<void> removePhoneSteps(DateTime from, DateTime to, int steps) async {

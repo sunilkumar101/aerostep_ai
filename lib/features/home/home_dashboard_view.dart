@@ -8,6 +8,7 @@ import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
 import '../../design_system/design_system.dart';
 import '../../core/pedometer/pedometer_controller.dart';
+import '../settings/profile_dialog.dart';
 import 'home_common.dart';
 import 'share_progress_sheet.dart';
 import 'workout_cards.dart';
@@ -29,6 +30,7 @@ class HomeDashboardView extends ConsumerWidget {
         const _SearchRow(),
         const SubViewSwitcher.home(),
         const _CategoryChips(),
+        const CountingPausedCard(),
         _StepHeroCard(a: a),
         const HeldStepsCard(),
         const WorkoutCard(),
@@ -119,7 +121,7 @@ class _Header extends StatelessWidget {
         const SizedBox(width: 6),
         const _Shadowed(child: ThemeToggleButton()),
         const SizedBox(width: 6),
-        const _BellButton(),
+        const _SettingsButton(),
       ],
     );
   }
@@ -215,109 +217,20 @@ String _initials(String name) {
   return (first + last).toUpperCase();
 }
 
-/// Name (shown in the header) and body weight (used for calories). Both stay
-/// on this phone.
-Future<void> showEditProfileDialog(BuildContext context) =>
-    showDialog<void>(context: context, builder: (_) => const _ProfileDialog());
-
-class _ProfileDialog extends ConsumerStatefulWidget {
-  const _ProfileDialog();
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton();
 
   @override
-  ConsumerState<_ProfileDialog> createState() => _ProfileDialogState();
-}
-
-class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
-  late final UserProfileNotifier _notifier = ref.read(userProfileProvider.notifier);
-  late final _name = TextEditingController(text: ref.read(userProfileProvider).name);
-  late final _weight = TextEditingController(
-    text: _notifier.hasWeight ? ref.read(userProfileProvider).weightKg.toStringAsFixed(0) : '',
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _weight.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final raw = _weight.text.trim().replaceAll(',', '.');
-    final kg = double.tryParse(raw);
-    if (raw.isNotEmpty && (kg == null || kg < 25 || kg > 300)) {
-      setState(() => _error = 'Enter a weight from 25 to 300 kg');
-      return;
-    }
-    _notifier.setName(_name.text);
-    if (kg != null) {
-      _notifier.setWeight(kg);
-      ref.read(pedometerControllerProvider).refresh();
-    }
-    Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Your profile'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _name,
-                autofocus: true,
-                maxLength: 30,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Name', hintText: 'e.g. Ayesha'),
-              ),
-              TextField(
-                controller: _weight,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: 'Weight (kg)',
-                  helperText: 'For correct calories. 70 kg is used until you set it.',
-                  helperMaxLines: 2,
-                  errorText: _error,
-                ),
-                onSubmitted: (_) => _save(),
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) => _Shadowed(
+        child: AeroCircleButton(
+          icon: Icons.settings_rounded,
+          size: 44,
+          tooltip: 'Settings',
+          foreground: context.aero.text,
+          onPressed: () => context.push(AeroRoutes.settings),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-          FilledButton(onPressed: _save, child: const Text('Save')),
-        ],
       );
 }
-
-class _BellButton extends StatelessWidget {
-  const _BellButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.aero;
-    return _Shadowed(
-      child: AeroCircleButton(
-        icon: Icons.notifications_none_rounded,
-        size: 44,
-        tooltip: 'Notifications',
-        foreground: p.text,
-        onPressed: () => ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(_snack('No notifications. Reminders are not available yet.')),
-      ),
-    );
-  }
-}
-
-SnackBar _snack(String text) => SnackBar(
-      content: Text(text),
-      behavior: SnackBarBehavior.floating,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, AeroFloatingBottomDock.clearance + 8),
-    );
 
 // ──────────────────────────── Headline ────────────────────────────
 

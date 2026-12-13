@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../data/aero_database.dart';
+import '../data/backup.dart';
 import '../data/database_provider.dart';
 import '../state/activity_state.dart';
 import '../state/app_settings.dart';
@@ -32,7 +34,7 @@ class PedometerController with WidgetsBindingObserver {
 
   /// Receives steps as they are added to the ledger (running workout).
   void Function(int steps, DateTime at)? onSteps;
-  (GateMode, DateTime)? _wantedMode;
+  (GateMode, DateTime)? _workoutMode;
   bool _refreshing = false;
 
   AeroDatabase get _db => ref.read(databaseProvider);
@@ -44,6 +46,7 @@ class PedometerController with WidgetsBindingObserver {
 
     if (Platform.isAndroid) {
       await Permission.activityRecognition.request();
+      await _forgetOtherPhonesCounter();
     }
 
     final engine = _localEngine = StepEngine(
@@ -57,8 +60,14 @@ class PedometerController with WidgetsBindingObserver {
       onSteps: (n, at) => onSteps?.call(n, at),
     );
     // A workout restored after a restart must set its mode before any reading.
-    final wanted = _wantedMode;
-    if (wanted != null) await engine.setMode(wanted.$1, wanted.$2);
+    final prefs = ref.read(sharedPrefsProvider);
+    final from = prefs.getInt(_pauseFromKey), to = prefs.getInt(_pauseToKey);
+    if (from != null && to != null) {
+      engine.gate.setOffInterval(
+          DateTime.fromMillisecondsSinceEpoch(from), DateTime.fromMillisecondsSinceEpoch(to));
+    }
+    final (mode, at) = _mode(DateTime.now());
+    await engine.setMode(mode, at);
     await engine.start();
 
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
@@ -71,8 +80,79 @@ class PedometerController with WidgetsBindingObserver {
 
   /// Walk/run/machine workouts trust the sensor; cycling counts no steps.
   void setGateMode(GateMode mode, DateTime since) {
-    _wantedMode = (mode, since);
-    unawaited(_localEngine?.setMode(mode, since));
+    _workoutMode = (mode, since);
+    _applyMode(since);
+  }
+
+  static const pausedAtKey = 'counting_paused_at';
+  static const _pauseFromKey = 'counting_pause_from';
+  static const _pauseToKey = 'counting_pause_to';
+
+  /// The user's own pause. A running workout still counts.
+  void setCountingPaused(bool paused, DateTime now) {
+    final prefs = ref.read(sharedPrefsProvider);
+    if (paused) {
+      prefs.setInt(pausedAtKey, now.millisecondsSinceEpoch);
+    } else {
+      final from = prefs.getInt(pausedAtKey);
+      if (from != null) {
+        prefs
+          ..setInt(_pauseFromKey, from)
+          ..setInt(_pauseToKey, now.millisecondsSinceEpoch);
+      }
+      prefs.remove(pausedAtKey);
+    }
+    _applyMode(now);
+  }
+
+  /// Workout mode if there is one, else off while paused, else passive.
+  (GateMode, DateTime) _mode(DateTime since) {
+    final (mode, at) = _workoutMode ?? (GateMode.passive, since);
+    if (mode != GateMode.passive) return (mode, at);
+    final pausedAt = ref.read(sharedPrefsProvider).getInt(pausedAtKey);
+    return pausedAt == null
+        ? (GateMode.passive, since)
+        : (GateMode.off, DateTime.fromMillisecondsSinceEpoch(pausedAt));
+  }
+
+  void _applyMode(DateTime since) {
+    final (mode, at) = _mode(since);
+    unawaited(_localEngine?.setMode(mode, at));
+  }
+
+  /// Adds ([delta] > 0) or removes steps by hand. Returns what was changed.
+  Future<int> adjustSteps(int delta, {bool yesterday = false}) async {
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day - (yesterday ? 1 : 0));
+    if (delta > 0) {
+      await _db.addPhoneSteps(yesterday ? day.add(const Duration(hours: 12)) : now, delta);
+    } else {
+      final end = yesterday ? DateTime(day.year, day.month, day.day, 23, 59) : now;
+      final before = await _db.stepsBetween(day, end);
+      delta = delta < -before ? -before : delta;
+      await _db.removePhoneSteps(day, end, -delta);
+    }
+    await refresh();
+    return delta;
+  }
+
+  /// Android can move app data to a new phone. Its step counter is a different
+  /// one, so the saved reading must not be compared with it.
+  Future<void> _forgetOtherPhonesCounter() async {
+    const key = 'install_at_ms';
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final install = info.installTime?.millisecondsSinceEpoch;
+      final update = info.updateTime?.millisecondsSinceEpoch;
+      if (install == null || update == null) return;
+      final prefs = ref.read(sharedPrefsProvider);
+      if (isMovedInstall(savedInstallMs: prefs.getInt(key), installMs: install, updateMs: update)) {
+        await StepEngine.forgetBaseline(prefs);
+      }
+      await prefs.setInt(key, install);
+    } catch (e) {
+      debugPrint('install check: $e');
+    }
   }
 
   /// Steady steps not counted today because they looked like a ride.
