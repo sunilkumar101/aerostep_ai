@@ -10,7 +10,7 @@
   "lengths": {
     "title": 29,
     "short_description": 77,
-    "full_description": 3007
+    "full_description": 3706
   },
   "limits": {
     "title": 30,
@@ -32,5 +32,5 @@
     "pedometer without gps"
   ],
   "keyword_source": "Ahrefs Keywords Explorer (Google web search, US + global), 2026-11-17. A proxy for Play Store demand, not Play's own search data.",
-  "release_notes_en_US": "First release: zero-GPS step counter with anti-shake and vehicle auto-pause filters, Health Connect sync, streak shields, live walk mode, hydration tracking, home-screen widgets and dark mode."
+  "release_notes_en_US": "- Fixed steps going missing on treadmills and during fast walks\n- New workouts: Walk, Run, Treadmill, Elliptical and Cycling (pedalling is never counted as steps)\n- Every chart and tip now uses only your own real data\n- New Settings screen: pause counting, add or remove steps, backup and restore, CSV export\n- Optional walk and water reminders\n- Names shown under the bottom tabs"
 }

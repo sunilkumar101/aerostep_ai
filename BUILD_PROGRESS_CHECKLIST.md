@@ -132,7 +132,7 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [ ] User: restrict Gemini key in Google Cloud to com.sunilkhatri.aerostep + SHA-1 C5:25:A5:6C:DF:92:F4:F8:FB:C2:19:12:66:BF:78:63:91:37:5A:7B (Play signing) and 31:2C:88:82:1C:A2:FC:91:63:ED:BB:59:BE:11:D2:A0:52:75:1B:6F (upload)
 - [ ] Consider Gemini paid tier (free-tier data may be used by Google for model improvement)
 
-## v1.0.3 accuracy update (2026-12-13) - NOT released yet
+## v1.0.3 accuracy update (2026-12-13) - submitted to Closed testing
 - [x] Fixed: every step was lost when the sensor delivered readings 3.5-6 s apart (simulation: 0% -> 98%+)
 - [x] Fixed: steps lost when Android labelled a machine walk as cycling / driving. Steady rhythm overrides it (105 spm vehicle, 125 spm bicycle, 20 s); slower steady steps are held and the user is asked on Home
 - [x] Fixed: running rejected by the shake filter; tilt reports no longer lift a ride block; live count held back at high cadence
@@ -140,7 +140,7 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] New: workout types Walk, Run, Treadmill, Elliptical, Cycling; 2024 Compendium calories; machine distance/steps entry (treadmill distance teaches stride); saved history (DB schema v2 with migration test); session survives app kill
 - [x] Removed invented readings: "L 50.1 / R 49.9", "Balance 49.8% L", "+12%", "GPS ASSIST", "Voice Coach Active"
 - [x] 65 tests pass, analyze clean. Oppo CPH1937: upgrade from 1.0.2 kept data, treadmill/cycling start, kill + restore
-- [ ] Real machine test by the user (treadmill / elliptical / bike) before release
+- [ ] Real machine test by the user (treadmill / elliptical / bike) before Production
 - [x] Every invented reading removed, at the owner's request (heart rate, elevation, VO2, readiness, foot pressure, pronation, balance, gait scan, recovery story, change badges, month/year charts, 68% trail, hikers now, pre-ticked bingo, AeroPoints, deficit, watch sync). This departs from the Stitch copy in CLAUDE.md on purpose
 - [x] Real sources instead: `lib/core/state/step_history.dart` (400 days). Trails start at 0 km and save progress; bingo ticks itself from steps and workouts; trends use real months
 - [x] `test/honest_data_test.dart` fails the suite if such a reading comes back
@@ -155,4 +155,6 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] On device: reminder arrived on time with the app in the background, backup reaches the share sheet, file picker opens. NOT checked on device: picking a real file to restore (logic covered by tests)
 - [x] Store screenshots, feature graphic, full description (under 4,000 characters) and privacy policy updated for 1.0.3; signed `app-release.aab` (versionCode 4) built
 - [ ] Promo video still shows the old screens; re-render before using it
-- [ ] Upload 1.0.3 after the machine test: .aab, 8 screenshots, feature graphic, full description
+- [x] 1.0.2 approved by Google and available to testers
+- [x] 1.0.3 (versionCode 4), full description, 8 screenshots and feature graphic submitted from Publishing overview on 2026-12-13 (4 changes), at the owner's request, before the machine test
+- [ ] Production access: 12 testers opted in, 10 of 14 continuous days done as shown in Play Console on 2026-12-13; then "Apply for production" (Dashboard)
