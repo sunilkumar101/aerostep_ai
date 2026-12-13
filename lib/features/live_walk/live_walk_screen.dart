@@ -8,37 +8,41 @@ import 'package:intl/intl.dart';
 
 import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
+import '../../core/workout/workout_session.dart';
+import '../../core/workout/workout_type.dart';
 import '../../design_system/design_system.dart';
+import 'finish_sheet.dart';
+import 'recent_workouts_card.dart';
 import 'widgets/route_map.dart';
+import 'workout_pickers.dart';
 
 final NumberFormat _grouped = NumberFormat.decimalPattern('en_US');
 
 /// Planned loop length drawn on the vector map (1 km / 2 km pins at thirds).
 const double _routeKm = 3.0;
 
-/// Live Walk & Stride Pace Coach — `aerostep_ai_live_walk_pace_coach`.
+/// Live workout: `aerostep_ai_live_walk_pace_coach`.
 ///
-/// Runs a real session: a [Stopwatch] drives Duration every second (paused by
-/// Pause), and session steps accumulate from [activityProvider] deltas while
-/// the session is running. Distance = session steps × stride length.
+/// The user says what they are doing (walk, run, treadmill, elliptical,
+/// cycling), which decides how the step sensor is read. The session itself
+/// lives in [workoutSessionProvider], so it survives leaving this screen.
 class LiveWalkScreen extends ConsumerStatefulWidget {
-  const LiveWalkScreen({super.key});
+  const LiveWalkScreen({super.key, this.initialType});
+  final WorkoutType? initialType;
 
   @override
   ConsumerState<LiveWalkScreen> createState() => _LiveWalkScreenState();
 }
 
 class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
-  final Stopwatch _stopwatch = Stopwatch();
   Timer? _ticker;
 
-  /// Pre-elapsed time (demo mode seeds the Stitch mockup's 34:12).
-  Duration _offset = Duration.zero;
-  int _sessionSteps = 0;
-  bool _paused = false;
+  /// Type picked before the workout starts.
+  late WorkoutType _picked = widget.initialType ?? WorkoutType.walk;
   bool _locked = false;
-  bool _outdoor = false;
-  bool _voice = true;
+
+  /// Demo / screenshot builds have no sensor: the Stitch mockup's numbers.
+  WorkoutSession? _demo;
   double _demoCarry = 0;
 
   /// Briefly highlights the lock caption when a locked control is touched
@@ -49,53 +53,51 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
   /// Rolling (elapsedSeconds, sessionSteps) samples for live cadence.
   final List<(int, int)> _samples = [];
 
-  Duration get _elapsed => _offset + _stopwatch.elapsed;
-  double get _strideM => ref.read(userProfileProvider).strideLengthM;
-  double get _distanceKm => _sessionSteps * _strideM / 1000;
+  WorkoutSession? get _session => kAeroDemoMode ? _demo : ref.read(workoutSessionProvider);
+  WorkoutSessionNotifier get _notifier => ref.read(workoutSessionProvider.notifier);
 
   @override
   void initState() {
     super.initState();
     if (kAeroDemoMode) {
-      _offset = const Duration(minutes: 34, seconds: 12);
-      _sessionSteps = 4097; // 2.95 km at 0.72 m stride
+      final now = DateTime.now();
+      _demo = WorkoutSession(
+        type: WorkoutType.walk,
+        effort: Effort.moderate,
+        startedAt: now,
+        accumulated: const Duration(minutes: 34, seconds: 12),
+        runningSince: now,
+        steps: 4097, // 2.95 km at 0.72 m stride
+      );
     }
-    _stopwatch.start();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    ref.listenManual<int>(activityProvider.select((a) => a.steps), (prev, next) {
-      if (_paused || prev == null) return;
-      final delta = next - prev;
-      // Negative delta = midnight ledger rollover; ignore rather than subtract.
-      if (delta > 0 && mounted) setState(() => _sessionSteps += delta);
-    });
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
     _hintTimer?.cancel();
-    _stopwatch.stop();
     super.dispose();
   }
 
   void _tick() {
-    if (!mounted || _paused) return;
+    final s = _session;
+    if (!mounted || s == null || s.paused) return;
     setState(() {
       if (kAeroDemoMode) {
-        // Demo builds have no live sensor feed: simulate a 118 SPM stride.
         _demoCarry += 118 / 60;
         final whole = _demoCarry.floor();
         _demoCarry -= whole;
-        _sessionSteps += whole;
+        _demo = s.copyWith(steps: s.steps + whole);
       }
-      final sec = _elapsed.inSeconds;
-      _samples.add((sec, _sessionSteps));
-      _samples.removeWhere((s) => sec - s.$1 > 30);
+      final sec = s.elapsed().inSeconds;
+      _samples.add((sec, _session!.steps));
+      _samples.removeWhere((e) => sec - e.$1 > 30);
     });
   }
 
-  int _cadence(ActivitySnapshot a) {
-    if (_paused) return 0;
+  int _cadence(ActivitySnapshot a, WorkoutSession s) {
+    if (s.paused || !s.type.countsSteps) return 0;
     if (_samples.length >= 2) {
       final span = _samples.last.$1 - _samples.first.$1;
       if (span >= 10) return ((_samples.last.$2 - _samples.first.$2) * 60 / span).round();
@@ -103,22 +105,21 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
     return kAeroDemoMode ? 118 : a.cadenceSpm;
   }
 
-  String _paceLabel() {
+  WorkoutFigures _figures(WorkoutSession s) => WorkoutFigures.of(
+        type: s.type,
+        effort: s.effort,
+        steps: s.steps,
+        active: s.elapsed(),
+        strideM: _notifier.strideFor(s.type),
+        weightKg: ref.read(userProfileProvider).weightKg,
+      );
+
+  static String _paceLabel(double? km, Duration active) {
     if (kAeroDemoMode) return '5:14';
-    final km = _distanceKm;
-    if (km < 0.02) return '--:--';
-    final secPerKm = (_elapsed.inSeconds / km).round();
+    if (km == null || km < 0.02) return '--:--';
+    final secPerKm = (active.inSeconds / km).round();
     if (secPerKm >= 60 * 60) return '--:--';
     return '${secPerKm ~/ 60}:${(secPerKm % 60).toString().padLeft(2, '0')}';
-  }
-
-  int get _kcal => (_sessionSteps * 0.04 * ref.read(userProfileProvider).weightKg / 70).round();
-
-  static String _fmtDuration(Duration d) {
-    final h = d.inHours;
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
 
   // --- Controls -------------------------------------------------------------
@@ -144,57 +145,80 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
     setState(() => _locked = false);
   }
 
+  void _start() {
+    HapticFeedback.mediumImpact();
+    _samples.clear();
+    _notifier.start(_picked);
+  }
+
   void _togglePause() {
     if (_locked) return _lockedHint();
     HapticFeedback.lightImpact();
-    setState(() {
-      _paused = !_paused;
-      if (_paused) {
-        _stopwatch.stop();
-      } else {
-        _stopwatch.start();
-      }
-      _samples.clear();
-    });
+    _samples.clear();
+    if (kAeroDemoMode) {
+      final s = _demo!;
+      setState(() => _demo = s.paused
+          ? s.copyWith(runningSince: DateTime.now)
+          : s.copyWith(accumulated: s.elapsed(), runningSince: () => null));
+    } else {
+      _notifier.togglePause();
+    }
   }
 
-  void _setOutdoor(bool v) {
+  void _setType(WorkoutType t) {
     if (_locked) return _lockedHint();
-    if (v == _outdoor) return;
     HapticFeedback.selectionClick();
-    setState(() => _outdoor = v);
+    setState(() {
+      _picked = t;
+      _samples.clear();
+      if (kAeroDemoMode) _demo = _demo?.copyWith(type: t);
+    });
+    if (!kAeroDemoMode) _notifier.setType(t);
+  }
+
+  void _setEffort(Effort e) {
+    if (_locked) return _lockedHint();
+    if (kAeroDemoMode) {
+      setState(() => _demo = _demo?.copyWith(effort: e));
+    } else {
+      _notifier.setEffort(e);
+    }
   }
 
   Future<void> _finish() async {
     if (_locked) return _lockedHint();
-    final wasPaused = _paused;
-    setState(() {
-      _paused = true;
-      _stopwatch.stop();
-    });
-    final done = await showModalBottomSheet<bool>(
+    final s = _session;
+    if (s == null) return;
+    final wasPaused = s.paused;
+    if (!wasPaused) _togglePause();
+    final paused = _session!;
+    final f = _figures(paused);
+    final result = await showModalBottomSheet<FinishResult>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _SummarySheet(
-        duration: _fmtDuration(_elapsed),
-        distanceKm: _distanceKm,
-        steps: _sessionSteps,
-        kcal: _kcal,
-        pace: _paceLabel(),
+      builder: (_) => FinishSheet(
+        type: paused.type,
+        duration: formatWorkoutDuration(paused.elapsed()),
+        distanceKm: f.distanceKm,
+        steps: paused.steps,
+        kcal: f.kcal,
+        pace: _paceLabel(f.distanceKm, paused.elapsed()),
       ),
     );
     if (!mounted) return;
-    if (done ?? false) {
-      _ticker?.cancel();
-      context.pop();
-    } else if (!wasPaused) {
-      setState(() {
-        _paused = false;
-        _stopwatch.start();
-        _samples.clear();
-      });
+    if (result == null) {
+      if (!wasPaused) _togglePause();
+      return;
     }
+    if (!kAeroDemoMode) {
+      if (result.discard) {
+        _notifier.discard();
+      } else {
+        await _notifier.finish(displaySteps: result.steps, displayKm: result.km);
+      }
+    }
+    if (mounted) context.pop();
   }
 
   // --- Build ----------------------------------------------------------------
@@ -202,8 +226,9 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
   @override
   Widget build(BuildContext context) {
     final a = ref.watch(activityProvider);
-    final profile = ref.watch(userProfileProvider);
-    final cadence = _cadence(a);
+    if (!kAeroDemoMode) ref.watch(workoutSessionProvider);
+    final s = _session;
+    final type = s?.type ?? _picked;
     final p = context.aero;
 
     return PopScope(
@@ -219,81 +244,37 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
             child: Column(
               children: [
                 _Header(
-                  paused: _paused,
-                  voice: _voice,
+                  type: type,
+                  ready: s == null,
+                  paused: s?.paused ?? false,
                   onBack: _locked ? _lockedHint : () => context.pop(),
-                  onVoice: () => _locked ? _lockedHint() : setState(() => _voice = !_voice),
                 ),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                     children: [
-                      _ModeSwitcher(outdoor: _outdoor, onChanged: _setOutdoor),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 240,
-                        child: RouteMapCard(
-                          progress: (_distanceKm / _routeKm).clamp(0.0, 1.0),
-                          pace: _paceLabel(),
-                          tag: _outdoor ? 'GPS ASSIST • LIVE' : 'GYRO SYNCED • 120Hz',
-                          live: !_paused,
-                        ),
-                      ),
+                      WorkoutTypePicker(selected: type, onChanged: _setType),
+                      const SizedBox(height: 10),
+                      WorkoutTip(type.tip),
                       const SizedBox(height: 12),
-                      _CadenceHud(
-                        cadence: cadence,
-                        paused: _paused,
-                        voice: _voice,
-                        tick: _elapsed.inSeconds,
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _MiniStatCard(
-                              label: 'Duration',
-                              value: _fmtDuration(_elapsed),
-                              caption: _paused ? 'Paused' : 'Active Walking',
-                              icon: Icons.timer_outlined,
-                              capsule: p.isDark
-                                  ? AeroColors.skyCyan.withValues(alpha: 0.18)
-                                  : AeroColors.cyanFixed,
-                              iconColor: p.cyan,
-                              dot: p.cyan,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _MiniStatCard(
-                              label: 'Distance',
-                              value: _distanceKm.toStringAsFixed(2),
-                              unit: 'km',
-                              caption: '${_grouped.format(_sessionSteps)} steps',
-                              icon: Icons.pin_drop_outlined,
-                              capsule: AeroColors.charcoal,
-                              iconColor: Colors.white,
-                              dot: AeroColors.tangerine,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _DiagnosticsStrip(kcal: _kcal, strideCm: (profile.strideLengthM * 100).round()),
+                      if (s == null) const RecentWorkoutsCard() else ..._live(context, a, s),
                     ],
                   ),
                 ),
-                _ControlSheet(
-                  paused: _paused,
-                  locked: _locked,
-                  hint: _hint,
-                  outdoor: _outdoor,
-                  autoPause: profile.autoPauseVehicles,
-                  vehicle: a.isVehicleDetected,
-                  onLock: _toggleLock,
-                  onUnlock: _unlock,
-                  onPause: _togglePause,
-                  onFinish: _finish,
-                ),
+                if (s == null)
+                  StartWorkoutSheet(type: type, onStart: _start)
+                else
+                  _ControlSheet(
+                    paused: s.paused,
+                    locked: _locked,
+                    hint: _hint,
+                    status: s.type.countsSteps ? 'Counting every step the sensor feels' : 'Pedalling is not counted as steps',
+                    icon: s.type.icon,
+                    onLock: _toggleLock,
+                    onUnlock: _unlock,
+                    onPause: _togglePause,
+                    onFinish: _finish,
+                  ),
               ],
             ),
           ),
@@ -301,18 +282,101 @@ class _LiveWalkScreenState extends ConsumerState<LiveWalkScreen> {
       ),
     );
   }
+
+  List<Widget> _live(BuildContext context, ActivitySnapshot a, WorkoutSession s) {
+    final p = context.aero;
+    final f = _figures(s);
+    final active = s.elapsed();
+    final km = f.distanceKm;
+    final onFoot = s.type == WorkoutType.walk || s.type == WorkoutType.run;
+    final hours = active.inSeconds / 3600;
+    return [
+      if (onFoot) ...[
+        SizedBox(
+          height: 240,
+          child: RouteMapCard(
+            progress: ((km ?? 0) / _routeKm).clamp(0.0, 1.0),
+            pace: _paceLabel(km, active),
+            tag: 'STEP SENSOR • NO GPS',
+            live: !s.paused,
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      _CadenceHud(
+        cadence: _cadence(a, s),
+        kcal: s.type.countsSteps ? null : f.kcal,
+        paused: s.paused,
+        tick: active.inSeconds,
+      ),
+      const SizedBox(height: 12),
+      if (s.type.usesEffort) ...[
+        Text('How hard is it?', style: AeroText.bodyMd.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        EffortPicker(selected: s.effort, onChanged: _setEffort),
+        const SizedBox(height: 12),
+      ],
+      Row(
+        children: [
+          Expanded(
+            child: _MiniStatCard(
+              label: 'Duration',
+              value: formatWorkoutDuration(active),
+              caption: s.paused ? 'Paused' : 'Active time',
+              icon: Icons.timer_outlined,
+              capsule: p.isDark ? AeroColors.skyCyan.withValues(alpha: 0.18) : AeroColors.cyanFixed,
+              iconColor: p.cyan,
+              dot: p.cyan,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: km == null && s.type.countsSteps
+                ? _MiniStatCard(
+                    label: 'Steps (est.)',
+                    value: _grouped.format(s.steps),
+                    caption: 'Add km at the end',
+                    icon: s.type.icon,
+                    capsule: AeroColors.charcoal,
+                    iconColor: Colors.white,
+                    dot: AeroColors.tangerine,
+                  )
+                : _MiniStatCard(
+                    label: 'Distance',
+                    value: km?.toStringAsFixed(2) ?? '--',
+                    unit: 'km',
+                    caption: km == null ? 'Add it at the end' : '${_grouped.format(s.steps)} steps',
+                    icon: Icons.pin_drop_outlined,
+                    capsule: AeroColors.charcoal,
+                    iconColor: Colors.white,
+                    dot: AeroColors.tangerine,
+                  ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _DiagnosticsStrip(items: [
+        ('Calories', '${f.kcal} kcal', Icons.local_fire_department_outlined),
+        if (km != null) ...[
+          ('Speed', '${(hours <= 0 ? 0 : km / hours).toStringAsFixed(1)} km/h', Icons.speed_rounded),
+          ('Stride', '${(_notifier.strideFor(s.type) * 100).round()} cm', Icons.straighten_rounded),
+        ] else
+          ('Effort', s.effort.label, Icons.fitness_center_rounded),
+      ]),
+    ];
+  }
 }
 
 // ---------------------------------------------------------------------------
-// Header & mode switcher
+// Header
 // ---------------------------------------------------------------------------
 
 class _Header extends StatelessWidget {
-  const _Header({required this.paused, required this.voice, required this.onBack, required this.onVoice});
+  const _Header({required this.type, required this.ready, required this.paused, required this.onBack});
+  final WorkoutType type;
+  final bool ready;
   final bool paused;
-  final bool voice;
   final VoidCallback onBack;
-  final VoidCallback onVoice;
 
   @override
   Widget build(BuildContext context) {
@@ -337,7 +401,9 @@ class _Header extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (paused)
+                      if (ready)
+                        const SizedBox.shrink()
+                      else if (paused)
                         const Padding(
                           padding: EdgeInsets.all(5),
                           child: Icon(Icons.pause_circle_filled_rounded, size: 14, color: AeroColors.tangerine),
@@ -345,12 +411,12 @@ class _Header extends StatelessWidget {
                       else
                         const PulsingDot(color: AeroColors.tangerine, size: 8),
                       const SizedBox(width: 2),
-                      Text('Live Walk & Stride', style: AeroText.headlineMd.copyWith(color: p.text)),
+                      Text(ready ? 'Start a workout' : type.label, style: AeroText.headlineMd.copyWith(color: p.text)),
                     ],
                   ),
                 ),
                 Text(
-                  paused ? 'Session Paused' : 'Kinetic Pacing Session',
+                  ready ? 'Choose what you are doing' : (paused ? 'Paused' : 'Workout running'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.caption.copyWith(color: p.textMuted),
@@ -359,74 +425,7 @@ class _Header extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          AeroCircleButton(
-            icon: voice ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-            size: 44,
-            foreground: voice ? AeroColors.tangerine : p.textMuted,
-            tooltip: voice ? 'Mute voice coach' : 'Unmute voice coach',
-            onPressed: onVoice,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModeSwitcher extends StatelessWidget {
-  const _ModeSwitcher({required this.outdoor, required this.onChanged});
-  final bool outdoor;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.aero;
-    Widget pill(bool isOutdoor, IconData icon, String label) {
-      final active = outdoor == isOutdoor;
-      final fg = active ? Colors.white : p.textMuted;
-      return Expanded(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onChanged(isOutdoor),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: active ? AeroColors.tangerine : Colors.transparent,
-              borderRadius: BorderRadius.circular(99),
-              boxShadow: active
-                  ? const [BoxShadow(color: Color(0x4DFF7A2F), blurRadius: 12, offset: Offset(0, 4))]
-                  : null,
-            ),
-            alignment: Alignment.center,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 16, color: fg),
-                  const SizedBox(width: 6),
-                  Text(label, style: AeroText.labelCaps.copyWith(color: fg, fontSize: 12)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: p.isDark ? p.chip : AeroColors.surfaceContainer.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Row(
-        children: [
-          pill(false, Icons.bolt_rounded, 'Indoor Sensor (0% GPS)'),
-          const SizedBox(width: 4),
-          pill(true, Icons.map_outlined, 'Outdoor Route'),
+          const SizedBox(width: 44),
         ],
       ),
     );
@@ -438,14 +437,17 @@ class _ModeSwitcher extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _CadenceHud extends StatelessWidget {
-  const _CadenceHud({required this.cadence, required this.paused, required this.voice, required this.tick});
+  const _CadenceHud({required this.cadence, required this.paused, required this.tick, this.kcal});
   final int cadence;
+
+  /// Set for cycling, where the headline is calories instead of cadence.
+  final int? kcal;
   final bool paused;
-  final bool voice;
   final int tick;
 
   (String, String) get _zone {
     if (paused) return ('PAUSED', 'Session paused — hydrate, breathe, and resume when ready.');
+    if (kcal != null) return ('CYCLING', 'Keep your knees in line with your feet and sip water often.');
     if (cadence < 90) return ('WARM-UP ZONE', 'Ease in — relax your shoulders and find a steady rhythm.');
     if (cadence < 130) return ('FAT-BURN ZONE', 'Pace steady — lean 2° forward into your stride to protect calves.');
     return ('CARDIO ZONE', 'Strong tempo — keep strides short and quick, land under your hips.');
@@ -479,39 +481,10 @@ class _CadenceHud extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(color: white20, borderRadius: BorderRadius.circular(99)),
                         child: Text(
-                          'REAL-TIME CADENCE',
+                          kcal == null ? 'REAL-TIME CADENCE' : 'CALORIES BURNED',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 10),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(voice ? Icons.graphic_eq_rounded : Icons.volume_off_rounded, size: 14),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                voice ? 'Voice Coach Active' : 'Voice Coach Muted',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AeroText.caption.copyWith(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                     ),
@@ -530,12 +503,12 @@ class _CadenceHud extends StatelessWidget {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              cadence > 0 ? '$cadence' : '--',
+                              kcal != null ? '$kcal' : (cadence > 0 ? '$cadence' : '--'),
                               style: AeroText.displayHeroMobile.copyWith(color: Colors.white, fontSize: 56, height: 1),
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              'SPM',
+                              kcal == null ? 'SPM' : 'KCAL',
                               style: AeroText.titleMd.copyWith(
                                 color: Colors.white.withValues(alpha: 0.85),
                                 fontWeight: FontWeight.w500,
@@ -704,19 +677,12 @@ class _MiniStatCard extends StatelessWidget {
 }
 
 class _DiagnosticsStrip extends StatelessWidget {
-  const _DiagnosticsStrip({required this.kcal, required this.strideCm});
-  final int kcal;
-  final int strideCm;
+  const _DiagnosticsStrip({required this.items});
+  final List<(String label, String value, IconData icon)> items;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    Widget divider() => Container(
-          width: 1,
-          height: 26,
-          margin: const EdgeInsets.symmetric(horizontal: 6),
-          color: p.textMuted.withValues(alpha: 0.2),
-        );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
@@ -725,18 +691,16 @@ class _DiagnosticsStrip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(child: _DiagItem(icon: Icons.local_fire_department_outlined, label: 'Metabolic Burn', value: '$kcal kcal')),
-          divider(),
-          Expanded(child: _DiagItem(icon: Icons.straighten_rounded, label: 'Stride Length', value: '$strideCm cm')),
-          divider(),
-          Expanded(
-            child: _DiagItem(
-              icon: Icons.sensors_rounded,
-              label: 'Balance',
-              value: '49.8% L',
-              valueColor: p.cyan,
-            ),
-          ),
+          for (final (i, (label, value, icon)) in items.indexed) ...[
+            if (i > 0)
+              Container(
+                width: 1,
+                height: 26,
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                color: p.textMuted.withValues(alpha: 0.2),
+              ),
+            Expanded(child: _DiagItem(icon: icon, label: label, value: value)),
+          ],
         ],
       ),
     );
@@ -744,11 +708,10 @@ class _DiagnosticsStrip extends StatelessWidget {
 }
 
 class _DiagItem extends StatelessWidget {
-  const _DiagItem({required this.icon, required this.label, required this.value, this.valueColor});
+  const _DiagItem({required this.icon, required this.label, required this.value});
   final IconData icon;
   final String label;
   final String value;
-  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -778,7 +741,7 @@ class _DiagItem extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(value, style: AeroText.numeric(15, color: valueColor ?? p.text)),
+                child: Text(value, style: AeroText.numeric(15, color: p.text)),
               ),
             ],
           ),
@@ -797,9 +760,8 @@ class _ControlSheet extends StatelessWidget {
     required this.paused,
     required this.locked,
     required this.hint,
-    required this.outdoor,
-    required this.autoPause,
-    required this.vehicle,
+    required this.status,
+    required this.icon,
     required this.onLock,
     required this.onUnlock,
     required this.onPause,
@@ -809,9 +771,8 @@ class _ControlSheet extends StatelessWidget {
   final bool paused;
   final bool locked;
   final bool hint;
-  final bool outdoor;
-  final bool autoPause;
-  final bool vehicle;
+  final String status;
+  final IconData icon;
   final VoidCallback onLock;
   final VoidCallback onUnlock;
   final VoidCallback onPause;
@@ -820,11 +781,6 @@ class _ControlSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final filterLabel = !autoPause
-        ? 'Auto-Pause Drive Filter: Off'
-        : vehicle
-            ? 'Vehicle detected • steps paused'
-            : 'Auto-Pause Drive Filter: Active';
     return Container(
       margin: EdgeInsets.fromLTRB(8, 0, 8, 8 + bottom),
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
@@ -845,19 +801,18 @@ class _ControlSheet extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.directions_car_outlined, size: 16, color: autoPause ? AeroColors.cyanFixed : Colors.white54),
+                Icon(icon, size: 16, color: AeroColors.cyanFixed),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    filterLabel,
+                    status,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 10),
                   ),
                 ),
                 const SizedBox(width: 6),
-                const PulsingDot(color: AeroColors.skyCyan, size: 7),
-                Text('ONLINE', style: AeroText.labelCaps.copyWith(color: AeroColors.cyanFixed, fontSize: 10)),
+                PulsingDot(color: paused ? AeroColors.tangerine : AeroColors.skyCyan, size: 7),
               ],
             ),
           ),
@@ -930,9 +885,7 @@ class _ControlSheet extends StatelessWidget {
                 child: Text(
                   locked
                       ? 'Controls locked • long-press the lock to unlock'
-                      : outdoor
-                          ? 'GPS active only during this session • Local telemetry'
-                          : 'Zero GPS background drain active • Local on-device telemetry',
+                      : 'Keeps running if you leave this screen • No GPS',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.caption.copyWith(
@@ -945,145 +898,6 @@ class _ControlSheet extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Finish summary sheet
-// ---------------------------------------------------------------------------
-
-class _SummarySheet extends StatelessWidget {
-  const _SummarySheet({
-    required this.duration,
-    required this.distanceKm,
-    required this.steps,
-    required this.kcal,
-    required this.pace,
-  });
-
-  final String duration;
-  final double distanceKm;
-  final int steps;
-  final int kcal;
-  final String pace;
-
-  @override
-  Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    Widget stat(String label, String value, String unit, Color accent) => Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.07),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: AeroText.labelCaps.copyWith(color: Colors.white.withValues(alpha: 0.6))),
-              const SizedBox(height: 4),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(value, style: AeroText.numeric(26, color: accent)),
-                    if (unit.isNotEmpty) ...[
-                      const SizedBox(width: 4),
-                      Text(unit, style: AeroText.caption.copyWith(color: Colors.white.withValues(alpha: 0.7))),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-
-    return Container(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottom),
-      decoration: const BoxDecoration(
-        color: AeroColors.charcoal,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: const BoxDecoration(gradient: AeroColors.tangerineGradient, shape: BoxShape.circle),
-                  child: const Icon(Icons.emoji_events_rounded, color: Colors.white, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Walk Complete', style: AeroText.headlineMd.copyWith(color: Colors.white)),
-                      Text(
-                        "Every step is already in today's on-device ledger",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AeroText.caption.copyWith(color: AeroColors.peachFixed),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(child: stat('DURATION', duration, '', Colors.white)),
-                const SizedBox(width: 10),
-                Expanded(child: stat('DISTANCE', distanceKm.toStringAsFixed(2), 'km', AeroColors.skyCyan)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: stat('STEPS', _grouped.format(steps), '', AeroColors.tangerine)),
-                const SizedBox(width: 10),
-                Expanded(child: stat('BURN', '$kcal', 'kcal', AeroColors.peachFixed)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            stat('AVG PACE', pace, '/km', Colors.white),
-            const SizedBox(height: 18),
-            AeroPillButton(
-              label: 'Done',
-              trailingIcon: Icons.check_rounded,
-              expand: true,
-              onPressed: () => Navigator.of(context).pop(true),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(
-                'Keep Walking',
-                style: AeroText.bodyMd.copyWith(color: Colors.white.withValues(alpha: 0.75), fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

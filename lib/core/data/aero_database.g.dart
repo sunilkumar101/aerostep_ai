@@ -775,12 +775,525 @@ class ShieldedDaysCompanion extends UpdateCompanion<ShieldedDay> {
   }
 }
 
+class $WorkoutsTable extends Workouts with TableInfo<$WorkoutsTable, Workout> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WorkoutsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _typeMeta = const VerificationMeta('type');
+  @override
+  late final GeneratedColumn<String> type = GeneratedColumn<String>(
+    'type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startUtcMeta = const VerificationMeta(
+    'startUtc',
+  );
+  @override
+  late final GeneratedColumn<int> startUtc = GeneratedColumn<int>(
+    'start_utc',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _offsetMinutesMeta = const VerificationMeta(
+    'offsetMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> offsetMinutes = GeneratedColumn<int>(
+    'offset_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _activeSecondsMeta = const VerificationMeta(
+    'activeSeconds',
+  );
+  @override
+  late final GeneratedColumn<int> activeSeconds = GeneratedColumn<int>(
+    'active_seconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _stepsMeta = const VerificationMeta('steps');
+  @override
+  late final GeneratedColumn<int> steps = GeneratedColumn<int>(
+    'steps',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _distanceKmMeta = const VerificationMeta(
+    'distanceKm',
+  );
+  @override
+  late final GeneratedColumn<double> distanceKm = GeneratedColumn<double>(
+    'distance_km',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kcalMeta = const VerificationMeta('kcal');
+  @override
+  late final GeneratedColumn<int> kcal = GeneratedColumn<int>(
+    'kcal',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    type,
+    startUtc,
+    offsetMinutes,
+    activeSeconds,
+    steps,
+    distanceKm,
+    kcal,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'workouts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Workout> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('type')) {
+      context.handle(
+        _typeMeta,
+        type.isAcceptableOrUnknown(data['type']!, _typeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_typeMeta);
+    }
+    if (data.containsKey('start_utc')) {
+      context.handle(
+        _startUtcMeta,
+        startUtc.isAcceptableOrUnknown(data['start_utc']!, _startUtcMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startUtcMeta);
+    }
+    if (data.containsKey('offset_minutes')) {
+      context.handle(
+        _offsetMinutesMeta,
+        offsetMinutes.isAcceptableOrUnknown(
+          data['offset_minutes']!,
+          _offsetMinutesMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_offsetMinutesMeta);
+    }
+    if (data.containsKey('active_seconds')) {
+      context.handle(
+        _activeSecondsMeta,
+        activeSeconds.isAcceptableOrUnknown(
+          data['active_seconds']!,
+          _activeSecondsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_activeSecondsMeta);
+    }
+    if (data.containsKey('steps')) {
+      context.handle(
+        _stepsMeta,
+        steps.isAcceptableOrUnknown(data['steps']!, _stepsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stepsMeta);
+    }
+    if (data.containsKey('distance_km')) {
+      context.handle(
+        _distanceKmMeta,
+        distanceKm.isAcceptableOrUnknown(data['distance_km']!, _distanceKmMeta),
+      );
+    }
+    if (data.containsKey('kcal')) {
+      context.handle(
+        _kcalMeta,
+        kcal.isAcceptableOrUnknown(data['kcal']!, _kcalMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kcalMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Workout map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Workout(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      type: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}type'],
+      )!,
+      startUtc: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}start_utc'],
+      )!,
+      offsetMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}offset_minutes'],
+      )!,
+      activeSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}active_seconds'],
+      )!,
+      steps: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}steps'],
+      )!,
+      distanceKm: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}distance_km'],
+      ),
+      kcal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}kcal'],
+      )!,
+    );
+  }
+
+  @override
+  $WorkoutsTable createAlias(String alias) {
+    return $WorkoutsTable(attachedDatabase, alias);
+  }
+}
+
+class Workout extends DataClass implements Insertable<Workout> {
+  final int id;
+
+  /// WorkoutType.name
+  final String type;
+  final int startUtc;
+  final int offsetMinutes;
+  final int activeSeconds;
+  final int steps;
+
+  /// Null when neither the stride estimate nor the user gave a distance.
+  final double? distanceKm;
+  final int kcal;
+  const Workout({
+    required this.id,
+    required this.type,
+    required this.startUtc,
+    required this.offsetMinutes,
+    required this.activeSeconds,
+    required this.steps,
+    this.distanceKm,
+    required this.kcal,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['type'] = Variable<String>(type);
+    map['start_utc'] = Variable<int>(startUtc);
+    map['offset_minutes'] = Variable<int>(offsetMinutes);
+    map['active_seconds'] = Variable<int>(activeSeconds);
+    map['steps'] = Variable<int>(steps);
+    if (!nullToAbsent || distanceKm != null) {
+      map['distance_km'] = Variable<double>(distanceKm);
+    }
+    map['kcal'] = Variable<int>(kcal);
+    return map;
+  }
+
+  WorkoutsCompanion toCompanion(bool nullToAbsent) {
+    return WorkoutsCompanion(
+      id: Value(id),
+      type: Value(type),
+      startUtc: Value(startUtc),
+      offsetMinutes: Value(offsetMinutes),
+      activeSeconds: Value(activeSeconds),
+      steps: Value(steps),
+      distanceKm: distanceKm == null && nullToAbsent
+          ? const Value.absent()
+          : Value(distanceKm),
+      kcal: Value(kcal),
+    );
+  }
+
+  factory Workout.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Workout(
+      id: serializer.fromJson<int>(json['id']),
+      type: serializer.fromJson<String>(json['type']),
+      startUtc: serializer.fromJson<int>(json['startUtc']),
+      offsetMinutes: serializer.fromJson<int>(json['offsetMinutes']),
+      activeSeconds: serializer.fromJson<int>(json['activeSeconds']),
+      steps: serializer.fromJson<int>(json['steps']),
+      distanceKm: serializer.fromJson<double?>(json['distanceKm']),
+      kcal: serializer.fromJson<int>(json['kcal']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'type': serializer.toJson<String>(type),
+      'startUtc': serializer.toJson<int>(startUtc),
+      'offsetMinutes': serializer.toJson<int>(offsetMinutes),
+      'activeSeconds': serializer.toJson<int>(activeSeconds),
+      'steps': serializer.toJson<int>(steps),
+      'distanceKm': serializer.toJson<double?>(distanceKm),
+      'kcal': serializer.toJson<int>(kcal),
+    };
+  }
+
+  Workout copyWith({
+    int? id,
+    String? type,
+    int? startUtc,
+    int? offsetMinutes,
+    int? activeSeconds,
+    int? steps,
+    Value<double?> distanceKm = const Value.absent(),
+    int? kcal,
+  }) => Workout(
+    id: id ?? this.id,
+    type: type ?? this.type,
+    startUtc: startUtc ?? this.startUtc,
+    offsetMinutes: offsetMinutes ?? this.offsetMinutes,
+    activeSeconds: activeSeconds ?? this.activeSeconds,
+    steps: steps ?? this.steps,
+    distanceKm: distanceKm.present ? distanceKm.value : this.distanceKm,
+    kcal: kcal ?? this.kcal,
+  );
+  Workout copyWithCompanion(WorkoutsCompanion data) {
+    return Workout(
+      id: data.id.present ? data.id.value : this.id,
+      type: data.type.present ? data.type.value : this.type,
+      startUtc: data.startUtc.present ? data.startUtc.value : this.startUtc,
+      offsetMinutes: data.offsetMinutes.present
+          ? data.offsetMinutes.value
+          : this.offsetMinutes,
+      activeSeconds: data.activeSeconds.present
+          ? data.activeSeconds.value
+          : this.activeSeconds,
+      steps: data.steps.present ? data.steps.value : this.steps,
+      distanceKm: data.distanceKm.present
+          ? data.distanceKm.value
+          : this.distanceKm,
+      kcal: data.kcal.present ? data.kcal.value : this.kcal,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Workout(')
+          ..write('id: $id, ')
+          ..write('type: $type, ')
+          ..write('startUtc: $startUtc, ')
+          ..write('offsetMinutes: $offsetMinutes, ')
+          ..write('activeSeconds: $activeSeconds, ')
+          ..write('steps: $steps, ')
+          ..write('distanceKm: $distanceKm, ')
+          ..write('kcal: $kcal')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    type,
+    startUtc,
+    offsetMinutes,
+    activeSeconds,
+    steps,
+    distanceKm,
+    kcal,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Workout &&
+          other.id == this.id &&
+          other.type == this.type &&
+          other.startUtc == this.startUtc &&
+          other.offsetMinutes == this.offsetMinutes &&
+          other.activeSeconds == this.activeSeconds &&
+          other.steps == this.steps &&
+          other.distanceKm == this.distanceKm &&
+          other.kcal == this.kcal);
+}
+
+class WorkoutsCompanion extends UpdateCompanion<Workout> {
+  final Value<int> id;
+  final Value<String> type;
+  final Value<int> startUtc;
+  final Value<int> offsetMinutes;
+  final Value<int> activeSeconds;
+  final Value<int> steps;
+  final Value<double?> distanceKm;
+  final Value<int> kcal;
+  const WorkoutsCompanion({
+    this.id = const Value.absent(),
+    this.type = const Value.absent(),
+    this.startUtc = const Value.absent(),
+    this.offsetMinutes = const Value.absent(),
+    this.activeSeconds = const Value.absent(),
+    this.steps = const Value.absent(),
+    this.distanceKm = const Value.absent(),
+    this.kcal = const Value.absent(),
+  });
+  WorkoutsCompanion.insert({
+    this.id = const Value.absent(),
+    required String type,
+    required int startUtc,
+    required int offsetMinutes,
+    required int activeSeconds,
+    required int steps,
+    this.distanceKm = const Value.absent(),
+    required int kcal,
+  }) : type = Value(type),
+       startUtc = Value(startUtc),
+       offsetMinutes = Value(offsetMinutes),
+       activeSeconds = Value(activeSeconds),
+       steps = Value(steps),
+       kcal = Value(kcal);
+  static Insertable<Workout> custom({
+    Expression<int>? id,
+    Expression<String>? type,
+    Expression<int>? startUtc,
+    Expression<int>? offsetMinutes,
+    Expression<int>? activeSeconds,
+    Expression<int>? steps,
+    Expression<double>? distanceKm,
+    Expression<int>? kcal,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (type != null) 'type': type,
+      if (startUtc != null) 'start_utc': startUtc,
+      if (offsetMinutes != null) 'offset_minutes': offsetMinutes,
+      if (activeSeconds != null) 'active_seconds': activeSeconds,
+      if (steps != null) 'steps': steps,
+      if (distanceKm != null) 'distance_km': distanceKm,
+      if (kcal != null) 'kcal': kcal,
+    });
+  }
+
+  WorkoutsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? type,
+    Value<int>? startUtc,
+    Value<int>? offsetMinutes,
+    Value<int>? activeSeconds,
+    Value<int>? steps,
+    Value<double?>? distanceKm,
+    Value<int>? kcal,
+  }) {
+    return WorkoutsCompanion(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      startUtc: startUtc ?? this.startUtc,
+      offsetMinutes: offsetMinutes ?? this.offsetMinutes,
+      activeSeconds: activeSeconds ?? this.activeSeconds,
+      steps: steps ?? this.steps,
+      distanceKm: distanceKm ?? this.distanceKm,
+      kcal: kcal ?? this.kcal,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(type.value);
+    }
+    if (startUtc.present) {
+      map['start_utc'] = Variable<int>(startUtc.value);
+    }
+    if (offsetMinutes.present) {
+      map['offset_minutes'] = Variable<int>(offsetMinutes.value);
+    }
+    if (activeSeconds.present) {
+      map['active_seconds'] = Variable<int>(activeSeconds.value);
+    }
+    if (steps.present) {
+      map['steps'] = Variable<int>(steps.value);
+    }
+    if (distanceKm.present) {
+      map['distance_km'] = Variable<double>(distanceKm.value);
+    }
+    if (kcal.present) {
+      map['kcal'] = Variable<int>(kcal.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WorkoutsCompanion(')
+          ..write('id: $id, ')
+          ..write('type: $type, ')
+          ..write('startUtc: $startUtc, ')
+          ..write('offsetMinutes: $offsetMinutes, ')
+          ..write('activeSeconds: $activeSeconds, ')
+          ..write('steps: $steps, ')
+          ..write('distanceKm: $distanceKm, ')
+          ..write('kcal: $kcal')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AeroDatabase extends GeneratedDatabase {
   _$AeroDatabase(QueryExecutor e) : super(e);
   $AeroDatabaseManager get managers => $AeroDatabaseManager(this);
   late final $StepBucketsTable stepBuckets = $StepBucketsTable(this);
   late final $HydrationLogsTable hydrationLogs = $HydrationLogsTable(this);
   late final $ShieldedDaysTable shieldedDays = $ShieldedDaysTable(this);
+  late final $WorkoutsTable workouts = $WorkoutsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -789,6 +1302,7 @@ abstract class _$AeroDatabase extends GeneratedDatabase {
     stepBuckets,
     hydrationLogs,
     shieldedDays,
+    workouts,
   ];
 }
 
@@ -1291,6 +1805,266 @@ typedef $$ShieldedDaysTableProcessedTableManager =
       ShieldedDay,
       PrefetchHooks Function()
     >;
+typedef $$WorkoutsTableCreateCompanionBuilder =
+    WorkoutsCompanion Function({
+      Value<int> id,
+      required String type,
+      required int startUtc,
+      required int offsetMinutes,
+      required int activeSeconds,
+      required int steps,
+      Value<double?> distanceKm,
+      required int kcal,
+    });
+typedef $$WorkoutsTableUpdateCompanionBuilder =
+    WorkoutsCompanion Function({
+      Value<int> id,
+      Value<String> type,
+      Value<int> startUtc,
+      Value<int> offsetMinutes,
+      Value<int> activeSeconds,
+      Value<int> steps,
+      Value<double?> distanceKm,
+      Value<int> kcal,
+    });
+
+class $$WorkoutsTableFilterComposer
+    extends Composer<_$AeroDatabase, $WorkoutsTable> {
+  $$WorkoutsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startUtc => $composableBuilder(
+    column: $table.startUtc,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get offsetMinutes => $composableBuilder(
+    column: $table.offsetMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get activeSeconds => $composableBuilder(
+    column: $table.activeSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get steps => $composableBuilder(
+    column: $table.steps,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get distanceKm => $composableBuilder(
+    column: $table.distanceKm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get kcal => $composableBuilder(
+    column: $table.kcal,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$WorkoutsTableOrderingComposer
+    extends Composer<_$AeroDatabase, $WorkoutsTable> {
+  $$WorkoutsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startUtc => $composableBuilder(
+    column: $table.startUtc,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get offsetMinutes => $composableBuilder(
+    column: $table.offsetMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get activeSeconds => $composableBuilder(
+    column: $table.activeSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get steps => $composableBuilder(
+    column: $table.steps,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get distanceKm => $composableBuilder(
+    column: $table.distanceKm,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get kcal => $composableBuilder(
+    column: $table.kcal,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$WorkoutsTableAnnotationComposer
+    extends Composer<_$AeroDatabase, $WorkoutsTable> {
+  $$WorkoutsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<int> get startUtc =>
+      $composableBuilder(column: $table.startUtc, builder: (column) => column);
+
+  GeneratedColumn<int> get offsetMinutes => $composableBuilder(
+    column: $table.offsetMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get activeSeconds => $composableBuilder(
+    column: $table.activeSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get steps =>
+      $composableBuilder(column: $table.steps, builder: (column) => column);
+
+  GeneratedColumn<double> get distanceKm => $composableBuilder(
+    column: $table.distanceKm,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get kcal =>
+      $composableBuilder(column: $table.kcal, builder: (column) => column);
+}
+
+class $$WorkoutsTableTableManager
+    extends
+        RootTableManager<
+          _$AeroDatabase,
+          $WorkoutsTable,
+          Workout,
+          $$WorkoutsTableFilterComposer,
+          $$WorkoutsTableOrderingComposer,
+          $$WorkoutsTableAnnotationComposer,
+          $$WorkoutsTableCreateCompanionBuilder,
+          $$WorkoutsTableUpdateCompanionBuilder,
+          (Workout, BaseReferences<_$AeroDatabase, $WorkoutsTable, Workout>),
+          Workout,
+          PrefetchHooks Function()
+        > {
+  $$WorkoutsTableTableManager(_$AeroDatabase db, $WorkoutsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WorkoutsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WorkoutsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$WorkoutsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> type = const Value.absent(),
+                Value<int> startUtc = const Value.absent(),
+                Value<int> offsetMinutes = const Value.absent(),
+                Value<int> activeSeconds = const Value.absent(),
+                Value<int> steps = const Value.absent(),
+                Value<double?> distanceKm = const Value.absent(),
+                Value<int> kcal = const Value.absent(),
+              }) => WorkoutsCompanion(
+                id: id,
+                type: type,
+                startUtc: startUtc,
+                offsetMinutes: offsetMinutes,
+                activeSeconds: activeSeconds,
+                steps: steps,
+                distanceKm: distanceKm,
+                kcal: kcal,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String type,
+                required int startUtc,
+                required int offsetMinutes,
+                required int activeSeconds,
+                required int steps,
+                Value<double?> distanceKm = const Value.absent(),
+                required int kcal,
+              }) => WorkoutsCompanion.insert(
+                id: id,
+                type: type,
+                startUtc: startUtc,
+                offsetMinutes: offsetMinutes,
+                activeSeconds: activeSeconds,
+                steps: steps,
+                distanceKm: distanceKm,
+                kcal: kcal,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$WorkoutsTable, Workout>(table),
+                  BaseReferences<_$AeroDatabase, $WorkoutsTable, Workout>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$WorkoutsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AeroDatabase,
+      $WorkoutsTable,
+      Workout,
+      $$WorkoutsTableFilterComposer,
+      $$WorkoutsTableOrderingComposer,
+      $$WorkoutsTableAnnotationComposer,
+      $$WorkoutsTableCreateCompanionBuilder,
+      $$WorkoutsTableUpdateCompanionBuilder,
+      (Workout, BaseReferences<_$AeroDatabase, $WorkoutsTable, Workout>),
+      Workout,
+      PrefetchHooks Function()
+    >;
 
 class $AeroDatabaseManager {
   final _$AeroDatabase _db;
@@ -1301,4 +2075,6 @@ class $AeroDatabaseManager {
       $$HydrationLogsTableTableManager(_db, _db.hydrationLogs);
   $$ShieldedDaysTableTableManager get shieldedDays =>
       $$ShieldedDaysTableTableManager(_db, _db.shieldedDays);
+  $$WorkoutsTableTableManager get workouts =>
+      $$WorkoutsTableTableManager(_db, _db.workouts);
 }

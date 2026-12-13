@@ -23,7 +23,8 @@ String fmtDuration(int minutes) => minutes < 60 ? '${minutes}m' : '${minutes ~/ 
 
 extension ActivityDerived on ActivitySnapshot {
   /// Average walking speed over today's active minutes (km/h).
-  double get avgPaceKmh => activeMinutes <= 0 ? 0 : distanceKm / (activeMinutes / 60);
+  /// Walking only: workout minutes such as cycling must not slow it down.
+  double get avgPaceKmh => steps <= 0 ? 0 : distanceKm / (steps / 100 / 60);
 }
 
 /// Space Grotesk tabular span for numbers embedded in running copy.

@@ -62,3 +62,7 @@ secrets.json
 # HyperFrames preview cache and obsolete FGS demo capture
 store_assets/promo_video/.thumbnails/
 store_assets/play/fgs_health_demo.mp4
+
+# Internal competitor research (not for the public repo)
+research_notes/
+reports/

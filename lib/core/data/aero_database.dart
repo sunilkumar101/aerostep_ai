@@ -35,7 +35,23 @@ class ShieldedDays extends Table {
   Set<Column> get primaryKey => {day};
 }
 
-@DriftDatabase(tables: [StepBuckets, HydrationLogs, ShieldedDays])
+/// Finished workouts (walk, run, treadmill, elliptical, cycling).
+class Workouts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// WorkoutType.name
+  TextColumn get type => text()();
+  IntColumn get startUtc => integer()();
+  IntColumn get offsetMinutes => integer()();
+  IntColumn get activeSeconds => integer()();
+  IntColumn get steps => integer()();
+
+  /// Null when neither the stride estimate nor the user gave a distance.
+  RealColumn get distanceKm => real().nullable()();
+  IntColumn get kcal => integer()();
+}
+
+@DriftDatabase(tables: [StepBuckets, HydrationLogs, ShieldedDays, Workouts])
 class AeroDatabase extends _$AeroDatabase {
   AeroDatabase([QueryExecutor? executor])
       : super(executor ??
@@ -45,7 +61,15 @@ class AeroDatabase extends _$AeroDatabase {
             ));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) await m.createTable(workouts);
+        },
+      );
 
   static int _offsetNow() => DateTime.now().timeZoneOffset.inMinutes;
 
@@ -89,6 +113,33 @@ class AeroDatabase extends _$AeroDatabase {
         ),
     ];
   }
+
+  /// Remove up to [steps] phone steps between [from] and [to], newest bucket
+  /// first. Used when a machine's own display shows fewer steps than counted.
+  Future<void> removePhoneSteps(DateTime from, DateTime to, int steps) async {
+    var left = steps;
+    final rows = await (select(stepBuckets)
+          ..where((t) => t.bucketStartUtc.isBetweenValues(bucketStartMs(from), bucketStartMs(to)))
+          ..orderBy([(t) => OrderingTerm.desc(t.bucketStartUtc)]))
+        .get();
+    for (final r in rows) {
+      if (left <= 0) return;
+      final take = r.phoneSteps < left ? r.phoneSteps : left;
+      left -= take;
+      await (update(stepBuckets)..where((t) => t.bucketStartUtc.equals(r.bucketStartUtc)))
+          .write(StepBucketsCompanion(phoneSteps: Value(r.phoneSteps - take)));
+    }
+  }
+
+  Future<int> addWorkout(WorkoutsCompanion w) => into(workouts).insert(w);
+
+  Future<void> deleteWorkout(int id) => (delete(workouts)..where((t) => t.id.equals(id))).go();
+
+  /// Workouts newest first.
+  Future<List<Workout>> workoutsSince(DateTime fromUtc) => (select(workouts)
+        ..where((t) => t.startUtc.isBiggerOrEqualValue(fromUtc.toUtc().millisecondsSinceEpoch))
+        ..orderBy([(t) => OrderingTerm.desc(t.startUtc)]))
+      .get();
 
   Future<void> logHydration(int ml) => into(hydrationLogs).insert(HydrationLogsCompanion.insert(
         atUtc: DateTime.now().toUtc().millisecondsSinceEpoch,

@@ -16,12 +16,25 @@ int bucketStartMs(DateTime t) {
 
 DateTime bucketStart(DateTime t) => DateTime.fromMillisecondsSinceEpoch(bucketStartMs(t), isUtc: true);
 
-/// A health-store sample spanning [from]..[to] with [steps] steps.
+/// A health-store sample spanning [from]..[to] with [steps] steps, written by
+/// [source] (one app on one device).
 class StepSample {
-  const StepSample(this.from, this.to, this.steps);
+  const StepSample(this.from, this.to, this.steps, {this.source = ''});
   final DateTime from;
   final DateTime to;
   final int steps;
+  final String source;
+}
+
+/// Like [bucketize], but samples from different sources (a watch and the
+/// phone's own counter both write to Health Connect) are never added together:
+/// the largest source wins in each bucket.
+Map<int, int> bucketizeBySource(Iterable<StepSample> samples) {
+  final bySource = <String, List<StepSample>>{};
+  for (final s in samples) {
+    (bySource[s.source] ??= []).add(s);
+  }
+  return bySource.values.map(bucketize).fold(<int, int>{}, mergeDedup);
 }
 
 /// Spread samples across the 15-minute buckets they overlap, proportionally

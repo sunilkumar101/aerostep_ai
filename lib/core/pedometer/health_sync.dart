@@ -57,9 +57,14 @@ class HealthSync {
       final samples = <StepSample>[
         for (final p in _health.removeDuplicates(points))
           if (p.value is NumericHealthValue)
-            StepSample(p.dateFrom, p.dateTo, (p.value as NumericHealthValue).numericValue.round()),
+            StepSample(
+              p.dateFrom,
+              p.dateTo,
+              (p.value as NumericHealthValue).numericValue.round(),
+              source: '${p.sourceId}|${p.sourceName}|${p.sourceDeviceId}',
+            ),
       ];
-      final buckets = bucketize(samples);
+      final buckets = bucketizeBySource(samples);
       await db.upsertHealthBuckets(buckets);
       return buckets.length;
     } catch (e) {

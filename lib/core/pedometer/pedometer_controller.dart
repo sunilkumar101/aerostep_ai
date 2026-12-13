@@ -10,6 +10,7 @@ import '../data/aero_database.dart';
 import '../data/database_provider.dart';
 import '../state/activity_state.dart';
 import '../state/app_settings.dart';
+import 'cadence_gate.dart';
 import 'snapshot_builder.dart';
 import 'streak.dart';
 import 'step_engine.dart';
@@ -28,6 +29,10 @@ class PedometerController with WidgetsBindingObserver {
   EngineStatus _status = const EngineStatus(cadenceSpm: 0, vehicle: false, walking: false);
   Timer? _refreshTimer;
   bool _started = false;
+
+  /// Receives steps as they are added to the ledger (running workout).
+  void Function(int steps, DateTime at)? onSteps;
+  (GateMode, DateTime)? _wantedMode;
   bool _refreshing = false;
 
   AeroDatabase get _db => ref.read(databaseProvider);
@@ -49,7 +54,11 @@ class PedometerController with WidgetsBindingObserver {
         _status = s;
         unawaited(refresh());
       },
+      onSteps: (n, at) => onSteps?.call(n, at),
     );
+    // A workout restored after a restart must set its mode before any reading.
+    final wanted = _wantedMode;
+    if (wanted != null) await engine.setMode(wanted.$1, wanted.$2);
     await engine.start();
 
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
@@ -58,6 +67,27 @@ class PedometerController with WidgetsBindingObserver {
 
   void setAutoPause(bool v) {
     _localEngine?.autoPauseVehicles = v;
+  }
+
+  /// Walk/run/machine workouts trust the sensor; cycling counts no steps.
+  void setGateMode(GateMode mode, DateTime since) {
+    _wantedMode = (mode, since);
+    unawaited(_localEngine?.setMode(mode, since));
+  }
+
+  /// Steady steps not counted today because they looked like a ride.
+  int get heldSteps {
+    final prefs = ref.read(sharedPrefsProvider);
+    if (prefs.getString(StepEngine.heldDayKey) != dayKey(DateTime.now())) return 0;
+    return prefs.getInt(StepEngine.heldStepsKey) ?? 0;
+  }
+
+  /// The user's answer about [heldSteps]: walking (count) or a ride (drop).
+  Future<void> resolveHeld({required bool count}) async {
+    final n = heldSteps;
+    await ref.read(sharedPrefsProvider).remove(StepEngine.heldStepsKey);
+    if (count && n > 0) await _db.addPhoneSteps(DateTime.now(), n);
+    await refresh();
   }
 
   Future<bool> requestHealthAccess() async {
@@ -84,6 +114,7 @@ class PedometerController with WidgetsBindingObserver {
         weightKg: profile.weightKg,
         cadenceSpm: _status.cadenceSpm,
         vehicle: _status.vehicle,
+        heldSteps: heldSteps,
         shieldsAvailable: ref.read(streakShieldProvider),
         onShieldsUsed: (n) {
           for (var i = 0; i < n; i++) {

@@ -131,3 +131,15 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] Closed testing release 3 (1.0.2) + listing + Data safety sent for review (4 changes)
 - [ ] User: restrict Gemini key in Google Cloud to com.sunilkhatri.aerostep + SHA-1 C5:25:A5:6C:DF:92:F4:F8:FB:C2:19:12:66:BF:78:63:91:37:5A:7B (Play signing) and 31:2C:88:82:1C:A2:FC:91:63:ED:BB:59:BE:11:D2:A0:52:75:1B:6F (upload)
 - [ ] Consider Gemini paid tier (free-tier data may be used by Google for model improvement)
+
+## v1.0.3 accuracy update (2026-12-13) - NOT released yet
+- [x] Fixed: every step was lost when the sensor delivered readings 3.5-6 s apart (simulation: 0% -> 98%+)
+- [x] Fixed: steps lost when Android labelled a machine walk as cycling / driving. Steady rhythm overrides it (105 spm vehicle, 125 spm bicycle, 20 s); slower steady steps are held and the user is asked on Home
+- [x] Fixed: running rejected by the shake filter; tilt reports no longer lift a ride block; live count held back at high cadence
+- [x] Fixed: Health Connect watch + phone steps were added together (now the larger source per 15 min)
+- [x] New: workout types Walk, Run, Treadmill, Elliptical, Cycling; 2024 Compendium calories; machine distance/steps entry (treadmill distance teaches stride); saved history (DB schema v2 with migration test); session survives app kill
+- [x] Removed invented readings: "L 50.1 / R 49.9", "Balance 49.8% L", "+12%", "GPS ASSIST", "Voice Coach Active"
+- [x] 65 tests pass, analyze clean. Oppo CPH1937: upgrade from 1.0.2 kept data, treadmill/cycling start, kill + restore
+- [ ] Real machine test by the user (treadmill / elliptical / bike) before release
+- [ ] Still fixed text in the UI, not measured: heart rate 134 bpm, elevation 142 m, VO2 48.2, 94% readiness, 72/28 foot pressure and "last gait scan" in the coach
+- [x] Competitor research: `reports/Pedometer app competitor gaps.md` (local only, git-ignored)

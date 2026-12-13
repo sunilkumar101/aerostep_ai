@@ -11,6 +11,7 @@ import '../data/aero_database.dart';
 import 'accel_cadence.dart';
 import 'cadence_gate.dart';
 import 'health_sync.dart';
+import 'streak.dart';
 
 /// Live status published after every ledger change.
 class EngineStatus {
@@ -42,12 +43,16 @@ class StepEngine {
     required this.db,
     required this.prefs,
     required this.onChanged,
+    this.onSteps,
     this.autoPauseVehicles = true,
   });
 
   final AeroDatabase db;
   final SharedPreferences prefs;
   final void Function(EngineStatus status) onChanged;
+
+  /// Steps just added to the ledger, with the time of the reading.
+  final void Function(int steps, DateTime at)? onSteps;
   bool autoPauseVehicles;
 
   final CadenceGate gate = CadenceGate();
@@ -64,8 +69,27 @@ class StepEngine {
 
   static const _lastRawKey = 'engine_last_raw_steps';
   static const _lastRawAtKey = 'engine_last_raw_at_ms';
+
+  /// Today's steady steps that looked like a ride; the user decides about them.
+  static const heldDayKey = 'held_steps_day';
+  static const heldStepsKey = 'held_steps';
   final _rawQueue = <(int, DateTime)>[];
   Timer? _flushTimer;
+  Future<void> _flushing = Future.value();
+
+  /// Passive all-day counting, or the mode of the running workout.
+  GateMode get mode => gate.mode;
+
+  /// Readings already queued are judged by the old mode before switching.
+  Future<void> setMode(GateMode m, DateTime since) async {
+    if (m == gate.mode) return;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    await (_flushing = _flushing.then((_) => _flushRaw()));
+    gate.setMode(m, since);
+    if (m != GateMode.passive) await _stopAccel();
+    onChanged(status);
+  }
 
   /// Accelerometer RMS (m/s²) above which motion is treated as shaking.
   static const violentRms = 8.0;
@@ -125,8 +149,12 @@ class StepEngine {
   /// with the delivery time.
   void _onRawCount(int raw, DateTime at) {
     _rawQueue.add((raw, at));
-    _flushTimer?.cancel();
-    _flushTimer = Timer(const Duration(milliseconds: 350), () => unawaited(_flushRaw()));
+    // Throttle, not debounce: at running cadence events come faster than the
+    // delay, and restarting the timer each time would hold them back forever.
+    _flushTimer ??= Timer(const Duration(milliseconds: 350), () {
+      _flushTimer = null;
+      _flushing = _flushing.then((_) => _flushRaw());
+    });
   }
 
   Future<void> _flushRaw() async {
@@ -149,11 +177,11 @@ class StepEngine {
     final GateDecision d;
     if (backlog) {
       // Backlog flush: judge by the whole interval, not by delivery times.
-      final ok = gate.acceptBacklog(delta, since);
+      final ok = gate.acceptBacklog(delta, since, at);
       d = GateDecision(ok, delta - ok);
       _walkingSince = null;
     } else {
-      if (!gate.isWalking) _startAccel();
+      if (!gate.isWalking && gate.mode == GateMode.passive) _startAccel();
       d = gate.addSteps(delta, at);
       if (gate.isWalking) {
         _walkingSince ??= at;
@@ -169,6 +197,14 @@ class StepEngine {
           '+${d.committed} -${d.rejected} walking=${gate.isWalking} cad=${gate.cadenceSpm.toStringAsFixed(0)} '
           'accelCad=${_accel.cadence?.toStringAsFixed(0)} rms=${_accel.rms?.toStringAsFixed(2)} ctx=${gate.context.name}');
     }
+    final held = gate.takeHeld();
+    if (held > 0) {
+      final day = dayKey(at.toLocal());
+      final sameDay = prefs.getString(heldDayKey) == day;
+      await prefs.setString(heldDayKey, day);
+      await prefs.setInt(heldStepsKey, held + (sameDay ? prefs.getInt(heldStepsKey) ?? 0 : 0));
+      onChanged(status);
+    }
     if (d.committed > 0) {
       if (backlog && lastAtMs != null) {
         // Steps counted while the app was closed: spread them over the gap.
@@ -178,14 +214,17 @@ class StepEngine {
       } else {
         await db.addPhoneSteps(at, d.committed);
       }
+      onSteps?.call(d.committed, at);
       onChanged(status);
     }
   }
 
   void _onActivity(Activity a) {
     final ctx = switch (a.type) {
-      ActivityType.IN_VEHICLE => MotionContext.vehicle,
-      ActivityType.ON_BICYCLE => MotionContext.bicycle,
+      // A weak guess must not stop the counter: cardio machines are often
+      // reported as cycling with low or medium confidence.
+      ActivityType.IN_VEHICLE when a.confidence != ActivityConfidence.LOW => MotionContext.vehicle,
+      ActivityType.ON_BICYCLE when a.confidence == ActivityConfidence.HIGH => MotionContext.bicycle,
       ActivityType.WALKING => MotionContext.walking,
       ActivityType.RUNNING => MotionContext.running,
       ActivityType.STILL => MotionContext.still,
@@ -194,13 +233,15 @@ class StepEngine {
     if (!autoPauseVehicles && (ctx == MotionContext.vehicle || ctx == MotionContext.bicycle)) {
       gate.updateContext(MotionContext.unknown);
     } else {
-      gate.updateContext(ctx);
+      gate.updateContext(ctx, DateTime.now());
     }
     onChanged(status);
   }
 
   void _onTick() {
+    final wasWalking = gate.isWalking;
     final d = gate.tick(DateTime.now());
+    if (wasWalking && !gate.isWalking) onChanged(status); // clear the live cadence
     if (d.rejected > 0 || (!gate.isWalking && _accelSub != null && gate.pendingSteps == 0)) {
       unawaited(_stopAccel());
       _walkingSince = null;

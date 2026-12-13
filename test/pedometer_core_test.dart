@@ -33,7 +33,7 @@ void main() {
       final gate = CadenceGate();
       final committed = walk(gate, t0, spm: 120, count: 8); // ~3.5 s
       expect(committed, 0);
-      final d = gate.tick(t0.add(const Duration(seconds: 10)));
+      final d = gate.tick(t0.add(const Duration(seconds: 20)));
       expect(d.rejected, 8);
       expect(gate.pendingSteps, 0);
     });
@@ -102,6 +102,126 @@ void main() {
     });
   });
 
+  group('Cardio machines and cycling', () {
+    /// Steps at [spm] for [seconds], delivered every [every] s like the real
+    /// sensor, with the engine's 1 s tick in between. Returns (real, counted).
+    (int, int) session(CadenceGate gate, {required double spm, required double every, int seconds = 600, DateTime? from}) {
+      final start = from ?? t0;
+      var counted = 0, lastRaw = 0, last = start;
+      for (var s = every; s <= seconds; s += every) {
+        final at = start.add(Duration(milliseconds: (s * 1000).round()));
+        for (var k = last.add(const Duration(seconds: 1)); k.isBefore(at); k = k.add(const Duration(seconds: 1))) {
+          gate.tick(k);
+        }
+        final raw = (spm / 60 * s).floor();
+        final delta = raw - lastRaw;
+        lastRaw = raw;
+        final since = at.difference(last);
+        last = at;
+        if (delta <= 0) continue;
+        counted += delta >= 4 && since >= gate.validationWindow
+            ? gate.acceptBacklog(delta, since, at)
+            : gate.addSteps(delta, at).committed;
+      }
+      return (lastRaw, counted);
+    }
+
+    test('fast walking is counted whatever the sensor delivery delay', () {
+      for (final spm in [100.0, 120.0, 135.0, 150.0, 170.0]) {
+        for (final every in [0.5, 1.0, 2.0, 3.5, 4.0, 5.0, 5.9, 8.0, 10.0]) {
+          final (real, counted) = session(CadenceGate(), spm: spm, every: every);
+          expect(counted, greaterThanOrEqualTo((real * 0.98).floor()), reason: '$spm spm delivered every $every s');
+          expect(counted, lessThanOrEqualTo(real));
+        }
+      }
+    });
+
+    test('machine walk misread as cycling or driving is still counted', () {
+      for (final ctx in [MotionContext.bicycle, MotionContext.vehicle]) {
+        for (final every in [1.0, 4.0, 10.0]) {
+          final gate = CadenceGate()..updateContext(ctx, t0);
+          final (real, counted) = session(gate, spm: 130, every: every);
+          expect(counted, greaterThanOrEqualTo((real * 0.95).floor()), reason: '$ctx every $every s');
+        }
+      }
+    });
+
+    test('a wrong cycling report mid-walk loses nothing', () {
+      final gate = CadenceGate();
+      final (r1, c1) = session(gate, spm: 132, every: 1, seconds: 60);
+      gate.updateContext(MotionContext.bicycle, t0.add(const Duration(seconds: 60)));
+      final (r2, c2) = session(gate, spm: 132, every: 1, seconds: 60, from: t0.add(const Duration(seconds: 60)));
+      expect(c1 + c2, closeTo(r1 + r2, 3));
+    });
+
+    test('pedalling and road bumps stay uncounted in passive mode', () {
+      for (final spm in [40.0, 70.0, 97.0, 108.0]) {
+        final gate = CadenceGate()..updateContext(MotionContext.bicycle, t0);
+        expect(session(gate, spm: spm, every: 1).$2, 0, reason: '$spm rpm');
+      }
+      // Uneven bursts in a bus: 9 steps in 4 s, then a quiet stretch.
+      final bus = CadenceGate()..updateContext(MotionContext.vehicle, t0);
+      var counted = 0;
+      for (var i = 0; i < 40; i++) {
+        for (var k = 0; k < 9; k++) {
+          counted += bus.addSteps(1, t0.add(Duration(milliseconds: i * 15000 + k * 450))).committed;
+        }
+      }
+      expect(counted, 0);
+    });
+
+    test('slower steps during a cycling report are held for the user, not lost', () {
+      final gate = CadenceGate()..updateContext(MotionContext.bicycle, t0);
+      final (real, counted) = session(gate, spm: 110, every: 1);
+      expect(counted, 0);
+      expect(gate.takeHeld(), greaterThan((real * 0.9).floor()));
+      expect(gate.takeHeld(), 0);
+    });
+
+    test('a tilted phone (one false walking report a minute) does not count pedalling', () {
+      final gate = CadenceGate()..updateContext(MotionContext.bicycle, t0);
+      var counted = 0;
+      for (var s = 1; s <= 600; s++) {
+        final at = t0.add(Duration(seconds: s));
+        if (s % 60 == 30) gate.updateContext(MotionContext.walking, at);
+        if (s % 60 == 40) gate.updateContext(MotionContext.bicycle, at);
+        gate.tick(at);
+        counted += gate.addSteps(s.isEven ? 2 : 1, at).committed; // 90 a minute
+      }
+      expect(counted, 0);
+    });
+
+    test('running with violent motion is counted, a short fast shake is not', () {
+      final run = CadenceGate()..updateAccelCadence(999);
+      final (real, counted) = session(run, spm: 165, every: 1);
+      expect(counted, greaterThanOrEqualTo((real * 0.97).floor()));
+      final shake = CadenceGate()..updateAccelCadence(999);
+      expect(session(shake, spm: 165, every: 1, seconds: 15).$2, 0);
+    });
+
+    test('workout mode trusts the sensor even with a cycling report', () {
+      final gate = CadenceGate()
+        ..updateContext(MotionContext.bicycle, t0)
+        ..updateAccelCadence(999)
+        ..mode = GateMode.workout;
+      final (real, counted) = session(gate, spm: 55, every: 1); // slow warm-up too
+      expect(counted, real);
+      expect(gate.vehicleDetected, isFalse);
+    });
+
+    test('cycling mode never adds steps', () {
+      final gate = CadenceGate()..mode = GateMode.cycling;
+      expect(session(gate, spm: 120, every: 1).$2, 0);
+      expect(session(gate, spm: 120, every: 10).$2, 0);
+    });
+
+    test('steps walked before a ride survive a late reading', () {
+      final gate = CadenceGate()..updateContext(MotionContext.vehicle, t0.add(const Duration(minutes: 15)));
+      // 1,200 steps over 20 min, ride started after 15 min.
+      expect(gate.acceptBacklog(1200, const Duration(minutes: 20), t0.add(const Duration(minutes: 20))), 900);
+    });
+  });
+
   group('Accelerometer cadence estimator', () {
     double? run(double hz, {double amp = 3}) {
       final e = AccelCadenceEstimator();
@@ -128,6 +248,16 @@ void main() {
       final watch = bucketize([StepSample(t0, t0.add(const Duration(minutes: 15)), 1620)]);
       final merged = mergeDedup(phone, watch);
       expect(merged.values.fold<int>(0, (a, b) => a + b), 1620);
+    });
+
+    test('watch and phone counter inside the health store are not added up', () {
+      final end = t0.add(const Duration(minutes: 15));
+      final m = bucketizeBySource([
+        StepSample(t0, end, 1000, source: 'watch'),
+        StepSample(t0, t0.add(const Duration(minutes: 7)), 500, source: 'phone'),
+        StepSample(t0.add(const Duration(minutes: 7)), end, 480, source: 'phone'),
+      ]);
+      expect(m, {bucketStartMs(t0): 1000});
     });
 
     test('steps only one source saw are still credited', () {

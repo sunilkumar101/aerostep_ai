@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/pedometer/pedometer_controller.dart';
+import '../core/state/app_settings.dart';
+import '../core/workout/workout_session.dart';
 import '../design_system/design_system.dart';
 import '../features/analysis/analysis_calories_view.dart';
 import '../features/analysis/trends_analytics_view.dart';
@@ -26,7 +28,11 @@ class _MainShellState extends ConsumerState<MainShell> {
   void initState() {
     super.initState();
     // Start the zero-GPS step engine once the user reaches the main app.
-    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(pedometerControllerProvider).start());
+    // Reading the workout first restores its counting mode after a restart.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!kAeroDemoMode) ref.read(workoutSessionProvider);
+      ref.read(pedometerControllerProvider).start();
+    });
   }
 
   @override

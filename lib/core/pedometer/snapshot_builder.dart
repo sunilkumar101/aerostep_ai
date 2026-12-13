@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../data/aero_database.dart';
 import '../state/activity_state.dart';
 import 'streak.dart';
@@ -17,6 +19,7 @@ class SnapshotBuilder {
     void Function(int shieldsUsed)? onShieldsUsed,
     String? resetDay,
     int resetBase = 0,
+    int heldSteps = 0,
   }) async {
     final now = DateTime.now();
     final today = dayKey(now);
@@ -55,8 +58,15 @@ class SnapshotBuilder {
 
     // Active time: ~100 steps per brisk minute is a robust approximation
     // without storing per-minute data.
-    final activeMinutes = (steps / 100).round();
-    final kcal = (steps * 0.04 * (weightKg / 70)).round();
+    var activeMinutes = (steps / 100).round();
+    var kcal = (steps * 0.04 * (weightKg / 70)).round();
+    // Workouts add what steps cannot show (cycling, elliptical resistance).
+    for (final w in await db.workoutsSince(now.toUtc().subtract(const Duration(days: 2)))) {
+      final local = DateTime.fromMillisecondsSinceEpoch(w.startUtc, isUtc: true).add(Duration(minutes: w.offsetMinutes));
+      if (dayKey(local) != today) continue;
+      activeMinutes += math.max(0, (w.activeSeconds / 60 - w.steps / 100).round());
+      kcal += math.max(0, w.kcal - (w.steps * 0.04 * (weightKg / 70)).round());
+    }
 
     return ActivitySnapshot(
       steps: steps,
@@ -69,6 +79,7 @@ class SnapshotBuilder {
       hourlySteps: hourly,
       weeklySteps: weekly,
       isVehicleDetected: vehicle,
+      heldSteps: heldSteps,
     );
   }
 }

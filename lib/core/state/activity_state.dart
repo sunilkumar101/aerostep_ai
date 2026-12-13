@@ -17,6 +17,7 @@ class ActivitySnapshot {
     required this.hourlySteps,
     required this.weeklySteps,
     required this.isVehicleDetected,
+    this.heldSteps = 0,
   });
 
   final int steps;
@@ -34,6 +35,9 @@ class ActivitySnapshot {
   final List<int> weeklySteps;
   final bool isVehicleDetected;
 
+  /// Steady steps not counted today because they looked like a ride.
+  final int heldSteps;
+
   double get progress => goal == 0 ? 0 : (steps / goal).clamp(0, 1).toDouble();
   int get percent => (progress * 100).round();
   int get remaining => (goal - steps).clamp(0, goal);
@@ -50,6 +54,7 @@ class ActivitySnapshot {
     List<int>? hourlySteps,
     List<int>? weeklySteps,
     bool? isVehicleDetected,
+    int? heldSteps,
   }) =>
       ActivitySnapshot(
         steps: steps ?? this.steps,
@@ -62,6 +67,7 @@ class ActivitySnapshot {
         hourlySteps: hourlySteps ?? this.hourlySteps,
         weeklySteps: weeklySteps ?? this.weeklySteps,
         isVehicleDetected: isVehicleDetected ?? this.isVehicleDetected,
+        heldSteps: heldSteps ?? this.heldSteps,
       );
 
   /// Values from the Stitch mockups (demo / screenshot mode).

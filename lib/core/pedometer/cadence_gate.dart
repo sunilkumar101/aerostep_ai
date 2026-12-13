@@ -5,10 +5,25 @@
 /// [validationWindow] (6 s). Bursts that never reach that bar (hand shakes,
 /// bumps, picking the phone up) are discarded. While the activity recogniser
 /// reports `IN_VEHICLE` / `ON_BICYCLE`, or the accelerometer shows a shake
-/// frequency far above human walking, nothing is committed.
+/// frequency far above human walking, nothing is committed. A steady walking
+/// rhythm overrides a wrong vehicle / bicycle report (cardio machines).
 library;
 
 enum MotionContext { unknown, still, walking, running, vehicle, bicycle }
+
+/// How the gate treats step-counter readings.
+enum GateMode {
+  /// All-day counting: rhythm check, shake veto and vehicle filter.
+  passive,
+
+  /// The user started a walk / run / treadmill / elliptical workout. They told
+  /// us what they are doing, so the activity recogniser (which often reports a
+  /// cardio machine as cycling) and the shake veto are ignored.
+  workout,
+
+  /// Cycling workout: pedalling must never be counted as steps.
+  cycling,
+}
 
 class GateDecision {
   const GateDecision(this.committed, this.rejected);
@@ -34,7 +49,14 @@ class CadenceGate {
     this.maxSpm = 220,
     this.validationWindow = const Duration(seconds: 6),
     this.maxGap = const Duration(seconds: 3),
+    this.maxDeliveryGap = const Duration(seconds: 12),
     this.shakeSpm = 260,
+    this.vehicleOverrideSpm = 105,
+    this.bicycleOverrideSpm = 125,
+    this.overrideWindow = const Duration(seconds: 20),
+    this.releaseDelay = const Duration(seconds: 15),
+    this.runningSpm = 140,
+    this.contextTtl = const Duration(minutes: 10),
   });
 
   final double minSpm;
@@ -44,36 +66,137 @@ class CadenceGate {
   /// A pause longer than this ends the current walking bout.
   final Duration maxGap;
 
+  /// Android may hold step-counter events for up to ~10 s before delivering
+  /// them. A gap up to this long is a delivery delay, not a pause, as long as
+  /// the steps it carries add up to a walking rhythm.
+  final Duration maxDeliveryGap;
+
   /// Accelerometer cadence above this is treated as shaking, not walking.
   final double shakeSpm;
+
+  /// A rhythm at least this fast, held for [overrideWindow], proves the user is
+  /// on their feet even if the recogniser says vehicle / bicycle. The bicycle
+  /// bar is higher because a thigh pocket sees ~90-100 false steps/min while
+  /// pedalling (PLoS One 2017, 10.1371/journal.pone.0169616). Slower steady
+  /// rhythms are not guessed at: they go to [takeHeld] so the user can decide.
+  final double vehicleOverrideSpm;
+  final double bicycleOverrideSpm;
+  final Duration overrideWindow;
+
+  /// How long another activity must last before a vehicle / bicycle block is
+  /// lifted. The recogniser plugin reports a tilted phone as "walking".
+  final Duration releaseDelay;
+
+  /// Violent motion is normal at running cadence, so above this rhythm the
+  /// shake veto only asks for a longer proof ([overrideWindow]).
+  final double runningSpm;
+
+  /// A vehicle / bicycle report older than this says nothing about steps the
+  /// counter collected while the app was closed.
+  final Duration contextTtl;
 
   final List<_Pending> _pending = [];
   final List<_Pending> _recent = [];
   bool _walking = false;
   DateTime? _lastEvent;
   MotionContext _context = MotionContext.unknown;
+  DateTime? _blockedSince;
+  DateTime? _releaseAt;
+  int _held = 0;
   double? _accelSpm;
+  GateMode _mode = GateMode.passive;
+
+  /// Steps seen while the recogniser blocks counting, kept until the rhythm
+  /// proves walking or the bout ends.
+  final List<_Pending> _blocked = [];
+  bool _override = false;
+
+  double get _overrideSpm => _context == MotionContext.bicycle ? bicycleOverrideSpm : vehicleOverrideSpm;
+
+  /// Steady steps (>= [minSpm]) that were not counted because the recogniser
+  /// reported a vehicle or bicycle. Returns and clears them.
+  int takeHeld() {
+    final h = _held;
+    _held = 0;
+    return h;
+  }
 
   bool get isWalking => _walking;
   MotionContext get context => _context;
   int get pendingSteps => _pending.fold(0, (a, p) => a + p.steps);
-  bool get vehicleDetected => _context == MotionContext.vehicle || _context == MotionContext.bicycle;
+  GateMode get mode => _mode;
+  bool get _contextBlocks => _context == MotionContext.vehicle || _context == MotionContext.bicycle;
+
+  /// True while counting is paused because of a vehicle / bicycle report.
+  bool get vehicleDetected => _mode == GateMode.passive && _contextBlocks && !_override;
+
+  DateTime? _modeSince;
+
+  set mode(GateMode m) => setMode(m);
+
+  /// Switches the mode as of [since] (the workout's start).
+  void setMode(GateMode m, [DateTime? since]) {
+    if (m == _mode) return;
+    _mode = m;
+    _modeSince = since;
+    _endBout();
+  }
+
+  int _endBout() {
+    final dropped = pendingSteps + _blocked.fold<int>(0, (a, p) => a + p.steps);
+    _pending.clear();
+    _recent.clear();
+    _blocked.clear();
+    _walking = false;
+    _override = false;
+    return dropped;
+  }
 
   /// Current rolling cadence (steps per minute) over the last window, or 0.
   double get cadenceSpm => _spm(_recent.isNotEmpty ? _recent : _pending);
 
   /// Update the activity-recognition context. Entering a vehicle drops any
-  /// unverified steps and ends the current walking bout.
-  GateDecision updateContext(MotionContext c) {
-    _context = c;
-    if (vehicleDetected) {
-      final dropped = pendingSteps;
-      _pending.clear();
-      _recent.clear();
-      _walking = false;
-      return GateDecision(0, dropped);
+  /// unverified steps; a rhythm that is already proven walking is only put on
+  /// probation (see [bicycleOverrideSpm]) so a wrong guess cannot lose steps.
+  GateDecision updateContext(MotionContext c, [DateTime? at]) {
+    final blocks = c == MotionContext.vehicle || c == MotionContext.bicycle;
+    if (!blocks) {
+      if (_contextBlocks && at != null) {
+        // Wait for [releaseDelay]; steps meanwhile stay in [_blocked].
+        _releaseAt ??= at.add(releaseDelay);
+        _releaseTo = c;
+        return GateDecision.none;
+      }
+      _release(c);
+      return GateDecision.none;
     }
-    return GateDecision.none;
+    final wasBlocking = _contextBlocks;
+    _releaseAt = null;
+    _context = c;
+    if (!wasBlocking) _blockedSince = at;
+    if (_mode != GateMode.passive || _override || wasBlocking) return GateDecision.none;
+    final dropped = pendingSteps;
+    _pending.clear();
+    _recent.clear();
+    _walking = false;
+    return GateDecision(0, dropped);
+  }
+
+  MotionContext _releaseTo = MotionContext.unknown;
+
+  void _maybeRelease(DateTime now) {
+    final r = _releaseAt;
+    if (r != null && !now.isBefore(r)) _release(_releaseTo);
+  }
+
+  void _release(MotionContext c) {
+    _context = c;
+    _releaseAt = null;
+    _blockedSince = null;
+    _override = false;
+    // Judge the steps held during the release delay normally.
+    _pending.addAll(_blocked);
+    _blocked.clear();
   }
 
   /// Latest accelerometer-derived cadence estimate (see [AccelCadenceEstimator]).
@@ -83,21 +206,55 @@ class CadenceGate {
   GateDecision addSteps(int delta, DateTime at) {
     if (delta <= 0) return GateDecision.none;
 
-    if (vehicleDetected) {
+    if (_mode == GateMode.cycling) {
       _lastEvent = at;
       return GateDecision(0, delta);
     }
 
+    _maybeRelease(at);
     var rejected = 0;
     final last = _lastEvent;
-    if (last != null && at.difference(last) > maxGap) {
-      // Bout ended: anything still unverified was not real walking.
-      rejected += pendingSteps;
-      _pending.clear();
-      _recent.clear();
-      _walking = false;
+    if (last != null) {
+      final gap = at.difference(last);
+      if (gap > maxGap) {
+        final implied = delta * 60000 / gap.inMilliseconds;
+        final lateDelivery = gap <= maxDeliveryGap && implied >= minSpm && implied <= maxSpm;
+        // Bout ended: anything still unverified was not real walking.
+        if (!lateDelivery) rejected += _endBout();
+      }
     }
     _lastEvent = at;
+
+    if (_mode == GateMode.workout) {
+      _recent.add(_Pending(at, delta));
+      _trim(_recent, at);
+      _walking = true;
+      return GateDecision(delta, 0);
+    }
+
+    if (vehicleDetected) {
+      _blocked.add(_Pending(at, delta));
+      if (_span(_blocked) >= overrideWindow) {
+        if (_isSteadyWalk(_blocked, _overrideSpm)) {
+          final accepted = _blocked.fold<int>(0, (a, p) => a + p.steps);
+          _recent
+            ..clear()
+            ..addAll(_blocked);
+          _trim(_recent, at);
+          _blocked.clear();
+          _override = true;
+          _walking = true;
+          return GateDecision(accepted, rejected);
+        }
+        final steady = _spm(_blocked) >= minSpm && _spm(_blocked) <= maxSpm;
+        while (_blocked.length > 1 && _span(_blocked) >= overrideWindow) {
+          final n = _blocked.removeAt(0).steps;
+          rejected += n;
+          if (steady) _held += n;
+        }
+      }
+      return GateDecision(0, rejected);
+    }
 
     final shaking = (_accelSpm ?? 0) > shakeSpm;
 
@@ -118,9 +275,14 @@ class CadenceGate {
 
     _pending.add(_Pending(at, delta));
     if (shaking) {
-      rejected += pendingSteps;
-      _pending.clear();
-      return GateDecision(0, rejected);
+      // Running is as violent as shaking but keeps an even, fast rhythm for a
+      // long time. Hold the steps until that is proven instead of losing them.
+      if (_span(_pending) < overrideWindow) return GateDecision(0, rejected);
+      if (!_isSteadyWalk(_pending, runningSpm)) {
+        rejected += pendingSteps;
+        _pending.clear();
+        return GateDecision(0, rejected);
+      }
     }
 
     if (_span(_pending) > validationWindow) {
@@ -147,29 +309,78 @@ class CadenceGate {
   /// arrival times are meaningless, so judge them by the whole interval since
   /// the previous reading: credit them when that interval is long enough and
   /// the implied cadence is humanly possible, and the user wasn't in a vehicle.
-  /// Returns the number of steps to commit.
-  int acceptBacklog(int delta, Duration sinceLastReading) {
+  /// Returns the number of steps to commit. [at] is the time of this reading;
+  /// with it, only the part of the interval spent in a vehicle is dropped.
+  int acceptBacklog(int delta, Duration sinceLastReading, [DateTime? at]) {
     if (delta <= 0) return 0;
-    if (vehicleDetected) return 0;
     if (sinceLastReading < validationWindow) return 0;
+    if (_mode == GateMode.cycling) {
+      // Keep only the steps walked before the ride started.
+      final since = _modeSince;
+      if (at == null || since == null) return 0;
+      final before = since.difference(at.subtract(sinceLastReading)).inMilliseconds;
+      if (before <= 0) return 0;
+      return (delta * before / sinceLastReading.inMilliseconds).round().clamp(0, delta);
+    }
     final spm = delta / (sinceLastReading.inMilliseconds / 60000);
-    if (spm > maxSpm) return 0;
-    // A backlog ends any in-progress live bout; the next live steps re-validate.
-    _pending.clear();
-    _recent.clear();
-    _walking = false;
-    return delta;
+    // Events may have been taken up to ~10 s before the previous reading.
+    final slackSpm = delta / ((sinceLastReading.inMilliseconds + 10000) / 60000);
+    if (slackSpm > maxSpm) return 0;
+    var accepted = delta;
+    if (vehicleDetected && spm < _overrideSpm) {
+      final since = _blockedSince;
+      if (at != null && since != null) {
+        final start = at.subtract(sinceLastReading);
+        final before = since.difference(start);
+        if (before > Duration.zero) {
+          // Walked first, then got on: keep the share from before the ride.
+          accepted = (delta * before.inMilliseconds / sinceLastReading.inMilliseconds).round().clamp(0, delta);
+        } else if (sinceLastReading <= contextTtl) {
+          if (spm >= minSpm) _held += delta;
+          return 0;
+        }
+      } else if (sinceLastReading <= contextTtl) {
+        return 0;
+      }
+    }
+    // A short batch in the middle of a walk keeps the rhythm alive; a long
+    // backlog ends any live bout and the next live steps re-validate.
+    _endBout();
+    if (at != null) {
+      _lastEvent = at;
+      if (sinceLastReading <= maxDeliveryGap && spm >= minSpm && spm <= maxSpm) {
+        _recent
+          ..add(_Pending(at.subtract(sinceLastReading), 0))
+          ..add(_Pending(at, accepted));
+        _walking = !vehicleDetected;
+      }
+    }
+    return accepted;
   }
 
-  /// Call periodically (e.g. every second). Expires a stale pending buffer.
+  /// Call periodically (e.g. every second). Expires a stale pending buffer
+  /// once the sensor can no longer be holding steps back.
   GateDecision tick(DateTime now) {
+    _maybeRelease(now);
     final last = _lastEvent;
-    if (last == null || now.difference(last) <= maxGap) return GateDecision.none;
-    final dropped = pendingSteps;
-    _pending.clear();
-    _recent.clear();
-    _walking = false;
-    return GateDecision(0, dropped);
+    if (last == null || now.difference(last) <= maxDeliveryGap) return GateDecision.none;
+    if (!_walking && _pending.isEmpty && _blocked.isEmpty && _recent.isEmpty) return GateDecision.none;
+    return GateDecision(0, _endBout());
+  }
+
+  /// Fast enough and even enough to be someone on their feet.
+  bool _isSteadyWalk(List<_Pending> l, double floor) {
+    final spm = _spm(l);
+    if (spm < floor || spm > maxSpm) return false;
+    if (l.length < 12) return true; // batched delivery: gaps were checked on arrival
+    final start = l.first.at;
+    final quarter = _span(l).inMilliseconds / 4;
+    final parts = List<int>.filled(4, 0);
+    for (final p in l.skip(1)) {
+      parts[(p.at.difference(start).inMilliseconds / quarter).floor().clamp(0, 3)] += p.steps;
+    }
+    final mean = parts.reduce((a, b) => a + b) / 4;
+    return parts.every((n) => n >= mean * 0.6);
   }
 
   void _trim(List<_Pending> list, DateTime now) {

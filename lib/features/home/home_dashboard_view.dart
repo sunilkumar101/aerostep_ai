@@ -10,6 +10,7 @@ import '../../design_system/design_system.dart';
 import '../../core/pedometer/pedometer_controller.dart';
 import 'home_common.dart';
 import 'share_progress_sheet.dart';
+import 'workout_cards.dart';
 
 /// Home tab, sub-view 0: the "Walk today, shine tomorrow." dashboard
 /// (Stitch `aerostep_ai_home_dashboard`). Body only — MainShell owns the
@@ -29,6 +30,8 @@ class HomeDashboardView extends ConsumerWidget {
         const SubViewSwitcher.home(),
         const _CategoryChips(),
         _StepHeroCard(a: a),
+        const HeldStepsCard(),
+        const WorkoutCard(),
         _QuickBentoRow(a: a),
         _CoachCallout(a: a),
         const _IntervalWalkCard(),
@@ -831,7 +834,7 @@ class _QuickBentoRow extends StatelessWidget {
                     children: [
                       const AeroIconTile(icon: Icons.bolt_rounded),
                       const SizedBox(width: 8),
-                      Flexible(child: AeroBadge('+12%', background: cyanBg, foreground: cyanFg)),
+                      Flexible(child: AeroBadge('Today', background: cyanBg, foreground: cyanFg)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -841,7 +844,7 @@ class _QuickBentoRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text.rich(
                     TextSpan(children: [
-                      const TextSpan(text: 'Metabolic zone sustained for '),
+                      const TextSpan(text: 'Active for '),
                       numSpan('${a.activeMinutes}', size: 11, weight: FontWeight.w600, color: p.textMuted),
                       const TextSpan(text: ' mins'),
                     ]),
@@ -862,28 +865,23 @@ class _QuickBentoRow extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       AeroIconTile(
-                        icon: Icons.monitor_heart_rounded,
+                        icon: Icons.date_range_rounded,
                         background: cyanBg,
                         foreground: p.isDark ? AeroColors.skyCyan : AeroColors.cyanDeep,
                       ),
                       const SizedBox(width: 8),
-                      const Flexible(child: AeroBadge('Balanced')),
+                      const Flexible(child: AeroBadge('Mon-Sun')),
                     ],
                   ),
                   const Spacer(),
                   const SizedBox(height: 12),
-                  Text('Average Pace', style: AeroText.caption.copyWith(color: p.textMuted)),
+                  Text('This week', style: AeroText.caption.copyWith(color: p.textMuted)),
                   const SizedBox(height: 2),
-                  _MetricLine(value: a.avgPaceKmh.toStringAsFixed(1), unit: 'km/h'),
+                  _MetricLine(value: fmtInt(a.weeklyTotal), unit: 'steps'),
                   const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text('L 50.1%', style: AeroText.numeric(11, weight: FontWeight.w600, color: p.accentText)),
-                      Text('•', style: AeroText.caption.copyWith(fontSize: 10, color: p.textMuted)),
-                      Text('R 49.9%', style: AeroText.numeric(11, weight: FontWeight.w600, color: p.cyan)),
-                    ],
+                  Text(
+                    'About ${fmtInt(a.weeklyTotal / DateTime.now().weekday)} a day',
+                    style: AeroText.caption.copyWith(fontSize: 11, color: p.textMuted),
                   ),
                 ],
               ),
@@ -1052,7 +1050,7 @@ class _IntervalWalkCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text.rich(
                   TextSpan(children: [
-                    const TextSpan(text: 'Suggested AI Playlist • '),
+                    const TextSpan(text: 'Easy evening walk • '),
                     numSpan('20', size: 12, weight: FontWeight.w500, color: p.textMuted),
                     const TextSpan(text: ' mins'),
                   ]),
