@@ -98,6 +98,15 @@ class UserProfileNotifier extends Notifier<UserProfile> {
     _p.setString('profile_name', name);
   }
 
+  /// True once the user entered a weight; until then calories assume 70 kg.
+  bool get hasWeight => _p.getDouble('weight_kg') != null;
+
+  void setWeight(double kg) {
+    if (kg < 25 || kg > 300) return;
+    state = state.copyWith(weightKg: kg);
+    _p.setDouble('weight_kg', kg);
+  }
+
   void completeOnboarding() {
     state = state.copyWith(onboarded: true);
     _p.setBool('onboarded', true);

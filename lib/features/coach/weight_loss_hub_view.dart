@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routes.dart';
+import '../../core/ai/gemini_coach.dart';
 import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
 import '../../design_system/design_system.dart';
@@ -39,11 +40,9 @@ class WeightLossHubView extends ConsumerWidget {
         const SizedBox(height: 12),
         const _HydrationCard(),
         const SizedBox(height: 12),
-        const _MealSnapCard(),
+        const _TodayCard(),
         const SizedBox(height: 12),
         const _StreakShieldCard(),
-        const SizedBox(height: 12),
-        const _MetabolicDeficitCard(),
       ],
     );
   }
@@ -111,7 +110,7 @@ class _ModeRow extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'STRIDE AI LIVE • ACTIVE SYNC',
+                    GeminiCoach.instance.enabled ? 'ASK STRIDE AI' : 'OFFLINE COACH',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AeroText.labelCaps.copyWith(color: p.textMuted, fontSize: 10),
@@ -155,8 +154,7 @@ class _InsightHeroCard extends ConsumerWidget {
     final a = ref.watch(activityProvider);
     final weight = ref.watch(userProfileProvider.select((u) => u.weightKg));
     final done = a.remaining == 0;
-    final mins = done ? 10 : minutesForSteps(a.remaining, a.cadenceSpm);
-    final kcal = kcalForSteps(done ? 1100 : a.remaining, weightKg: weight);
+    final kcal = kcalForSteps(a.remaining, weightKg: weight);
     final quoteStyle = AeroText.headlineMd.copyWith(color: Colors.white, height: 1.3);
     final emphasis = quoteStyle.copyWith(
       decoration: TextDecoration.underline,
@@ -197,43 +195,18 @@ class _InsightHeroCard extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'REAL-TIME INSIGHT',
+                            'Your step goal',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AeroText.labelCaps.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+                            style: AeroText.titleMd.copyWith(color: Colors.white),
                           ),
                           Text(
-                            'Stride Intelligence',
+                            '${a.percent}% done today',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AeroText.titleMd.copyWith(color: Colors.white, fontSize: 16),
+                            style: AeroText.numeric(14, weight: FontWeight.w600, color: Colors.white),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.headphones_rounded, size: 14, color: Colors.white),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                'Voice Coach $mins:00 min',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AeroText.numeric(11, weight: FontWeight.w600, color: Colors.white),
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   ],
@@ -244,21 +217,19 @@ class _InsightHeroCard extends ConsumerWidget {
                       ? TextSpan(
                           style: quoteStyle,
                           children: [
-                            const TextSpan(text: '"Goal smashed! '),
+                            const TextSpan(text: 'Goal reached! You have '),
                             TextSpan(text: '${groupDigits(a.steps)} steps', style: emphasis),
-                            TextSpan(
-                              text: ' today. A $mins-minute cool-down stroll adds ~$kcal kcal to your deficit."',
-                            ),
+                            const TextSpan(text: ' today.'),
                           ],
                         )
                       : TextSpan(
                           style: quoteStyle,
                           children: [
-                            const TextSpan(text: '"You are '),
+                            const TextSpan(text: 'You are '),
                             TextSpan(text: '${groupDigits(a.remaining)} steps', style: emphasis),
                             TextSpan(
-                              text: ' away from your ${compactGoal(a.goal)} goal! A $mins-minute evening '
-                                  'stroll locks in a $kcal kcal deficit."',
+                              text: ' away from your ${compactGoal(a.goal)} goal. That is ${walkTimeLeft(a)} '
+                                  'and roughly $kcal kcal.',
                             ),
                           ],
                         ),
@@ -277,8 +248,8 @@ class _InsightHeroCard extends ConsumerWidget {
                     ),
                     const SizedBox(width: 10),
                     AeroCircleButton(
-                      icon: Icons.volume_up_rounded,
-                      tooltip: 'Read insight in chat',
+                      icon: Icons.chat_bubble_outline_rounded,
+                      tooltip: 'Show in chat',
                       onPressed: onSpeak,
                       size: 52,
                       background: Colors.white.withValues(alpha: 0.22),
@@ -364,11 +335,11 @@ class _HydrationCardState extends ConsumerState<_HydrationCard> {
           const SizedBox(height: 4),
           Row(
             children: [
-              Icon(Icons.bolt_rounded, size: 15, color: p.cyan),
+              Icon(Icons.info_outline_rounded, size: 15, color: p.cyan),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  'Hydration speeds fat oxidation by +18%',
+                  '${goalL.toStringAsFixed(1)} L is a general target. Your own need may differ.',
                   style: AeroText.caption.copyWith(color: p.cyan),
                 ),
               ),
@@ -379,8 +350,8 @@ class _HydrationCardState extends ConsumerState<_HydrationCard> {
             height: 150,
             child: _LiquidCylinder(
               level: h.progress,
-              maxLabel: '${goalL.toStringAsFixed(1)}L Max',
-              midLabel: '${(goalL / 2).toStringAsFixed(2)}L Mid',
+              maxLabel: '${goalL.toStringAsFixed(1)}L goal',
+              midLabel: '${(goalL / 2).toStringAsFixed(2)}L',
             ),
           ),
           const SizedBox(height: 14),
@@ -537,143 +508,14 @@ class _LiquidPainter extends CustomPainter {
 }
 
 // ---------------------------------------------------------------------------
-// AI Meal Snap
-// ---------------------------------------------------------------------------
-
-class _MealSnapCard extends StatelessWidget {
-  const _MealSnapCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.aero;
-    // Meal logging is not wired yet: demo builds show the Stitch sample meal.
-    const demo = kAeroDemoMode;
-    const kcal = demo ? 1420 : 0;
-    const target = 2100;
-    final macros = demo ? const ['P: 84g', 'C: 160g', 'F: 42g'] : const ['P: 0g', 'C: 0g', 'F: 0g'];
-    final deep = p.isDark ? AeroColors.tangerine : AeroColors.tangerineDeep;
-    return BentoCard(
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: p.isDark
-            ? const [Color(0xFF2E1F16), AeroColors.espressoCard]
-            : [AeroColors.peachFixed.withValues(alpha: 0.75), const Color(0xFFFFF4EC)],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const AeroIconTile(
-                icon: Icons.photo_camera_rounded,
-                background: AeroColors.tangerine,
-                foreground: Colors.white,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'AI Meal Snap',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.titleMd.copyWith(color: p.text),
-                ),
-              ),
-              Flexible(
-                child: AeroBadge(
-                  demo ? 'Balanced Lunch ✓' : 'No meals yet',
-                  caps: false,
-                  background: p.isDark ? const Color(0xFF3A2416) : Colors.white.withValues(alpha: 0.7),
-                  foreground: deep,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 6,
-            children: [
-              Text(groupDigits(kcal), style: AeroText.metricLg.copyWith(color: deep)),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  '/ ${groupDigits(target)} kcal target',
-                  style: AeroText.numeric(14, weight: FontWeight.w500, color: p.textMuted),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final m in macros)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: p.isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(m, style: AeroText.numeric(12, weight: FontWeight.w600, color: p.text)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [Color(0xFFB6D97A), Color(0xFF6E9B3A), Color(0xFFE08A3C)],
-                    stops: [0.2, 0.6, 1],
-                  ),
-                  boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 3))],
-                ),
-                child: const Icon(Icons.rice_bowl_rounded, color: Colors.white, size: 24),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _SolidPill(
-                  label: '+ Snap Dinner',
-                  icon: Icons.add_a_photo_rounded,
-                  background: deep,
-                  foreground: Colors.white,
-                  onTap: () => ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      const SnackBar(content: Text('AI Meal Snap camera is coming soon — log meals by asking the coach for now.')),
-                    ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Streak Shield
 // ---------------------------------------------------------------------------
 
-class _StreakShieldCard extends ConsumerStatefulWidget {
+class _StreakShieldCard extends ConsumerWidget {
   const _StreakShieldCard();
 
   @override
-  ConsumerState<_StreakShieldCard> createState() => _StreakShieldCardState();
-}
-
-class _StreakShieldCardState extends ConsumerState<_StreakShieldCard> {
-  bool _active = true;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final shields = ref.watch(streakShieldProvider);
     final white70 = Colors.white.withValues(alpha: 0.7);
     return CharcoalCard(
@@ -698,56 +540,32 @@ class _StreakShieldCardState extends ConsumerState<_StreakShieldCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Streak Shield', style: AeroText.titleMd.copyWith(color: Colors.white)),
-                    Text('Automatic Rest Day Guard', style: AeroText.caption.copyWith(color: white70)),
+                    Text('Protects your streak on rest days', style: AeroText.caption.copyWith(color: white70)),
                   ],
                 ),
-              ),
-              AeroBadge(
-                'Level 4',
-                background: Colors.white.withValues(alpha: 0.1),
-                foreground: AeroColors.peachFixed,
               ),
             ],
           ),
           const SizedBox(height: 14),
           Text(
-            '$shields Rest ${shields == 1 ? 'Day' : 'Days'} Available',
+            '$shields rest ${shields == 1 ? 'day' : 'days'} available',
             style: AeroText.titleMd.copyWith(color: Colors.white),
           ),
           const SizedBox(height: 4),
           Text(
-            'Auto-deploys if cadence drops under 5k steps during rest or illness.',
+            shields == 0
+                ? 'With a shield, a day under your step goal does not end your streak.'
+                : 'If a day ends under your step goal, one shield is used automatically and your streak carries on.',
             style: AeroText.bodyMd.copyWith(color: white70),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _active ? AeroColors.skyCyan : Colors.white.withValues(alpha: 0.3),
-                ),
+              Text(
+                'Get more',
+                style: AeroText.bodyMd.copyWith(color: AeroColors.peachFixed, fontWeight: FontWeight.w700),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _active ? 'Shield Active' : 'Shield Paused',
-                  style: AeroText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
-                ),
-              ),
-              Text('Get more', style: AeroText.caption.copyWith(color: AeroColors.peachFixed)),
               const Icon(Icons.chevron_right_rounded, size: 18, color: AeroColors.peachFixed),
-              const SizedBox(width: 4),
-              Switch(
-                value: _active,
-                onChanged: (v) => setState(() => _active = v),
-                activeThumbColor: Colors.white,
-                activeTrackColor: AeroColors.cyanDeep,
-                inactiveThumbColor: Colors.white70,
-                inactiveTrackColor: Colors.white24,
-              ),
             ],
           ),
         ],
@@ -757,26 +575,17 @@ class _StreakShieldCardState extends ConsumerState<_StreakShieldCard> {
 }
 
 // ---------------------------------------------------------------------------
-// Metabolic deficit
+// Steps and calories today
 // ---------------------------------------------------------------------------
 
-class _MetabolicDeficitCard extends ConsumerWidget {
-  const _MetabolicDeficitCard();
-
-  static const _target = 500;
+class _TodayCard extends ConsumerWidget {
+  const _TodayCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.aero;
     final a = ref.watch(activityProvider);
     final weight = ref.watch(userProfileProvider.select((u) => u.weightKg));
-    final deficit = kAeroDemoMode ? 420 : a.kcal;
-    final now = DateTime.now();
-    final dayFraction = ((now.hour + now.minute / 60 - 7) / 15).clamp(0.0, 1.0);
-    final expected = (_target * dayFraction).round();
-    final diff = kAeroDemoMode ? 110 : deficit - expected;
-    final progress = (deficit / _target).clamp(0.0, 1.0);
-    final pct = (progress * 100).round();
     final walkSteps = 15 * kBriskCadenceSpm;
     final deep = p.isDark ? AeroColors.tangerine : AeroColors.tangerineDeep;
 
@@ -787,16 +596,16 @@ class _MetabolicDeficitCard extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AeroIconTile(icon: Icons.trending_down_rounded, foreground: deep),
+              AeroIconTile(icon: Icons.local_fire_department_rounded, foreground: deep),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Metabolic Deficit Today', style: AeroText.titleMd.copyWith(color: p.text, fontSize: 16)),
+                    Text('Burned today', style: AeroText.titleMd.copyWith(color: p.text)),
                     Text(
-                      diff >= 0 ? 'Ahead of schedule by $diff kcal' : 'Behind by ${-diff} kcal — a short walk catches up',
-                      style: AeroText.caption.copyWith(color: deep),
+                      'Estimated from your steps and workouts for a weight of ${weight.round()} kg',
+                      style: AeroText.caption.copyWith(color: p.textMuted),
                     ),
                   ],
                 ),
@@ -805,8 +614,8 @@ class _MetabolicDeficitCard extends ConsumerWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text('-${groupDigits(deficit)}', style: AeroText.metricLg.copyWith(color: AeroColors.tangerine)),
-                  Text('KCAL NET', style: AeroText.labelCaps.copyWith(color: p.textMuted, fontSize: 10)),
+                  Text(groupDigits(a.kcal), style: AeroText.metricLg.copyWith(color: p.text)),
+                  Text('kcal', style: AeroText.caption.copyWith(color: p.textMuted)),
                 ],
               ),
             ],
@@ -815,16 +624,11 @@ class _MetabolicDeficitCard extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  'Daily Deficit Progress ($pct%)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.caption.copyWith(color: p.textMuted),
-                ),
+                child: Text('Steps', style: AeroText.caption.copyWith(color: p.textMuted)),
               ),
               Text(
-                '${groupDigits(deficit)} / $_target kcal',
-                style: AeroText.numeric(12, weight: FontWeight.w700, color: p.text),
+                '${groupDigits(a.steps)} / ${groupDigits(a.goal)}',
+                style: AeroText.numeric(14, weight: FontWeight.w700, color: p.text),
               ),
             ],
           ),
@@ -838,7 +642,7 @@ class _MetabolicDeficitCard extends ConsumerWidget {
                 children: [
                   ColoredBox(color: p.track),
                   TweenAnimationBuilder<double>(
-                    tween: Tween(end: progress),
+                    tween: Tween(end: a.progress),
                     duration: const Duration(milliseconds: 700),
                     curve: Curves.easeOutCubic,
                     builder: (_, v, _) => FractionallySizedBox(
@@ -877,14 +681,14 @@ class _MetabolicDeficitCard extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Post-Dinner 15-min Cadence Walk',
+                        '15-minute brisk walk',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AeroText.bodyMd.copyWith(color: p.text, fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        '+${groupDigits(walkSteps)} steps • Burns ~${kcalForSteps(walkSteps, weightKg: weight)} kcal',
-                        maxLines: 1,
+                        'About ${groupDigits(walkSteps)} steps and ${kcalForSteps(walkSteps, weightKg: weight)} kcal',
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AeroText.caption.copyWith(color: p.textMuted),
                       ),
@@ -901,7 +705,7 @@ class _MetabolicDeficitCard extends ConsumerWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                       child: Text(
-                        'Launch',
+                        'Start',
                         style: AeroText.caption.copyWith(color: deep, fontWeight: FontWeight.w800),
                       ),
                     ),

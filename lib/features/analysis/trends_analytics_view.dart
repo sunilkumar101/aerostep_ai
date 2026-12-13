@@ -4,100 +4,54 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../app/routes.dart';
 import '../../core/state/activity_state.dart';
+import '../../core/state/step_history.dart';
 import '../../design_system/design_system.dart';
+import 'analysis_data.dart';
 import 'widgets/analysis_header.dart';
+import 'widgets/analysis_status_card.dart';
 
-enum _Period { day, week, month, year }
-
-extension on _Period {
+extension on TrendPeriod {
   String get label => switch (this) {
-        _Period.day => 'Day',
-        _Period.week => 'Week',
-        _Period.month => 'Month',
-        _Period.year => 'Year',
+        TrendPeriod.day => 'Day',
+        TrendPeriod.week => 'Week',
+        TrendPeriod.month => 'Month',
+        TrendPeriod.year => 'Year',
       };
 
-  String get volumeTitle => switch (this) {
-        _Period.day => 'Daily Stride Volume',
-        _Period.week => 'Weekly Stride Volume',
-        _Period.month => 'Monthly Stride Volume',
-        _Period.year => 'Yearly Stride Volume',
+  String get title => switch (this) {
+        TrendPeriod.day => 'Steps today',
+        TrendPeriod.week => 'Steps this week',
+        TrendPeriod.month => 'Last 4 weeks',
+        TrendPeriod.year => 'Last 12 months',
       };
-}
 
-/// One chart series for a period: bucket labels, values, how many calendar
-/// days it spans (for the daily average) and a goal-attainment caption.
-class _Series {
-  const _Series({
-    required this.labels,
-    required this.values,
-    required this.days,
-    required this.goalCaption,
-    required this.trend,
-  });
-  final List<String> labels;
-  final List<int> values;
-  final int days;
-  final String goalCaption;
-  final String trend;
+  /// What the change badge compares.
+  String get comparison => switch (this) {
+        TrendPeriod.day => 'Compared with yesterday by this hour',
+        TrendPeriod.week => 'So far, compared with the same days last week',
+        TrendPeriod.month => 'Compared with the 4 weeks before',
+        TrendPeriod.year => 'Last 90 days compared with the 90 before',
+      };
 
-  int get total => values.fold(0, (a, b) => a + b);
-}
+  String get noComparison => switch (this) {
+        TrendPeriod.day => 'Not enough steps yesterday to compare yet',
+        TrendPeriod.week => 'Needs a full earlier week to compare',
+        TrendPeriod.month => 'Needs 8 weeks of steps to compare',
+        TrendPeriod.year => 'Needs 180 days of steps to compare',
+      };
 
-/// Builds the Day / Week / Month / Year series. Day & Week come straight from
-/// [ActivitySnapshot]; Month & Year are extrapolated from the current weekly
-/// rhythm until the step-ledger history provider is exposed to the UI.
-_Series _seriesFor(_Period period, ActivitySnapshot a) {
-  final goal = a.goal;
-  switch (period) {
-    case _Period.day:
-      final buckets = [
-        for (var b = 0; b < 8; b++) a.hourlySteps.skip(b * 3).take(3).fold<int>(0, (s, v) => s + v),
-      ];
-      return _Series(
-        labels: const ['12a', '3a', '6a', '9a', '12p', '3p', '6p', '9p'],
-        values: buckets,
-        days: 1,
-        goalCaption: '${a.percent}% of today\'s ${fmtInt(goal)} goal',
-        trend: '+6.4%',
-      );
-    case _Period.week:
-      final hit = a.weeklySteps.where((s) => s >= goal).length;
-      return _Series(
-        labels: const ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
-        values: a.weeklySteps,
-        days: 7,
-        goalCaption: 'Goal surpassed on $hit out of 7 days',
-        trend: '+12.8%',
-      );
-    case _Period.month:
-      const shape = [0.86, 0.95, 1.07, 1.0];
-      final week = a.weeklyTotal;
-      final values = [for (final f in shape) (week * f).round()];
-      final hit = values.where((v) => v >= goal * 7).length;
-      return _Series(
-        labels: const ['W1', 'W2', 'W3', 'W4'],
-        values: values,
-        days: 28,
-        goalCaption: 'Weekly target met in $hit of 4 weeks',
-        trend: '+8.1%',
-      );
-    case _Period.year:
-      const shape = [0.78, 0.82, 0.9, 0.96, 1.04, 1.1, 1.14, 1.08, 1.0, 0.94, 0.86, 0.8];
-      final dailyAvg = a.weeklyTotal / 7;
-      final values = [for (final f in shape) (dailyAvg * 30.4 * f).round()];
-      final hit = values.where((v) => v >= goal * 30.4).length;
-      return _Series(
-        labels: const ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'],
-        values: values,
-        days: 365,
-        goalCaption: 'Monthly target met in $hit of 12 months',
-        trend: '+21.5%',
-      );
-  }
+  String goalCaption(TrendSeries s, int goal) => switch (this) {
+        TrendPeriod.day => s.goalDays > 0
+            ? 'Goal of ${fmtInt(goal)} steps reached'
+            : '${fmtInt(goal - s.total)} steps left to your goal of ${fmtInt(goal)}',
+        TrendPeriod.week => '${fmtInt(goal)}+ steps on ${s.goalDays} of ${s.spanDays} days this week',
+        TrendPeriod.month => '${fmtInt(goal)}+ steps on ${s.goalDays} of the last ${s.spanDays} days',
+        TrendPeriod.year => '${fmtInt(goal)}+ steps on ${s.goalDays} of ${s.spanDays} days',
+      };
 }
 
 /// Analysis tab, view 1 — `aerostep_ai_trends_analytics`.
@@ -109,53 +63,74 @@ class TrendsAnalyticsView extends ConsumerStatefulWidget {
 }
 
 class _TrendsAnalyticsViewState extends ConsumerState<TrendsAnalyticsView> {
-  _Period _period = _Period.week;
+  TrendPeriod _period = TrendPeriod.week;
 
   @override
   Widget build(BuildContext context) {
     final a = ref.watch(activityProvider);
-    final series = _seriesFor(_period, a);
+    final async = ref.watch(stepHistoryProvider);
+    final history = async.value;
     return AeroScrollPage(
       children: [
-        const AnalysisHeader(title: 'Trends', subtitle: 'Stride analytics', icon: Icons.insights_rounded),
-        AeroSegmented<_Period>(
-          options: _Period.values,
+        const AnalysisHeader(title: 'Trends', subtitle: 'Your steps over time', icon: Icons.insights_rounded),
+        if (history == null)
+          async.hasError ? const AnalysisStatusCard.error() : const AnalysisStatusCard.loading()
+        else if (history.activeDays == 0)
+          const AnalysisStatusCard.empty()
+        else
+          ..._cards(a, history),
+      ],
+    );
+  }
+
+  List<Widget> _cards(ActivitySnapshot a, StepHistory history) => [
+        AeroSegmented<TrendPeriod>(
+          options: TrendPeriod.values,
           selected: _period,
           labelOf: (p) => p.label,
           onChanged: (p) => setState(() => _period = p),
         ),
-        _StrideVolumeCard(period: _period, series: series),
-        const _TempoBanner(),
+        _VolumeCard(
+          period: _period,
+          goal: a.goal,
+          series: trendSeries(
+            _period,
+            history: history,
+            todaySteps: a.steps,
+            todayHours: a.hourlySteps,
+            goal: a.goal,
+          ),
+        ),
+        _BestDayBanner(best: bestDay(history)!, activeDays: history.activeDays),
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _CadenceCard(cadence: a.cadenceSpm)),
+              Expanded(child: _DailyAverageCard(days: history.lastDays(28), goal: a.goal)),
               const SizedBox(width: 12),
-              const Expanded(child: _CardioFitnessCard()),
+              Expanded(child: _ActiveHourCard(pattern: HourPattern.of(history))),
             ],
           ),
         ),
-        _CenturyStreakCard(streakDays: a.streakDays, goal: a.goal),
-        const _ReadinessTile(),
-      ],
-    );
-  }
+        _GoalStreakCard(streakDays: a.streakDays, goal: a.goal),
+        _GoalDaysTile(goalDays: goalDaysThisMonth(history, a.goal), goal: a.goal, now: history.now),
+      ];
 }
 
 // ---------------------------------------------------------------------------
-// Stride volume bar chart
+// Step volume bar chart
 // ---------------------------------------------------------------------------
 
-class _StrideVolumeCard extends StatelessWidget {
-  const _StrideVolumeCard({required this.period, required this.series});
-  final _Period period;
-  final _Series series;
+class _VolumeCard extends StatelessWidget {
+  const _VolumeCard({required this.period, required this.series, required this.goal});
+  final TrendPeriod period;
+  final TrendSeries series;
+  final int goal;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    final avg = series.days == 0 ? 0 : (series.total / series.days).round();
+    final change = series.change;
     return BentoCard(
       color: p.isDark ? p.card : Colors.white.withValues(alpha: 0.92),
       child: Column(
@@ -167,13 +142,16 @@ class _StrideVolumeCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  period.volumeTitle,
+                  period.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.caption.copyWith(color: p.textMuted, fontWeight: FontWeight.w600, fontSize: 13),
                 ),
               ),
-              AeroBadge(series.trend, icon: Icons.trending_up_rounded, foreground: p.accentText),
+              if (change != null) ...[
+                const SizedBox(width: 8),
+                AeroBadge(formatChange(change)!, icon: trendIcon(change), foreground: p.accentText),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -190,21 +168,28 @@ class _StrideVolumeCard extends StatelessWidget {
               ],
             ),
           ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text('Daily Avg: ', style: AeroText.bodyMd.copyWith(color: p.textMuted)),
-              Flexible(
-                child: Text(
-                  fmtInt(avg),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.metricSm.copyWith(color: p.accentText),
-                ),
+          if (period != TrendPeriod.day)
+            Text.rich(
+              TextSpan(
+                children: [
+                  const TextSpan(text: 'Average '),
+                  TextSpan(
+                    text: fmtInt(series.dailyAverage),
+                    style: AeroText.metricSm.copyWith(color: p.accentText),
+                  ),
+                  const TextSpan(text: ' on days with steps'),
+                ],
               ),
-              Text(' /day', style: AeroText.caption.copyWith(color: p.textMuted)),
-            ],
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AeroText.bodyMd.copyWith(color: p.textMuted),
+            ),
+          const SizedBox(height: 2),
+          Text(
+            change == null ? period.noComparison : period.comparison,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AeroText.caption.copyWith(color: p.textMuted),
           ),
           const SizedBox(height: 22),
           SizedBox(
@@ -224,14 +209,12 @@ class _StrideVolumeCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    series.goalCaption,
-                    maxLines: 1,
+                    period.goalCaption(series, goal),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: AeroText.caption.copyWith(color: p.text),
+                    style: AeroText.numeric(12, weight: FontWeight.w600, color: p.text).copyWith(height: 1.35),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text('TOP 4%', style: AeroText.labelCaps.copyWith(color: p.accentText)),
               ],
             ),
           ),
@@ -243,7 +226,7 @@ class _StrideVolumeCard extends StatelessWidget {
 
 class _VolumeChart extends StatefulWidget {
   const _VolumeChart({super.key, required this.series});
-  final _Series series;
+  final TrendSeries series;
 
   @override
   State<_VolumeChart> createState() => _VolumeChartState();
@@ -260,9 +243,9 @@ class _VolumeChartState extends State<_VolumeChart> {
     final n = values.length;
     final maxV = values.fold<int>(0, math.max);
 
-    // Highlight the two strongest buckets (Stitch: Wed + Sat peaks).
+    // Highlight the two strongest buckets.
     final ranked = List<int>.generate(n, (i) => i)..sort((x, y) => values[y].compareTo(values[x]));
-    final peaks = maxV > 0 ? ranked.take(2).toSet() : <int>{};
+    final peaks = maxV > 0 ? ranked.take(2).where((i) => values[i] > 0).toSet() : <int>{};
     final selected = _selected ?? (maxV > 0 ? ranked.first : null);
 
     final barWidth = switch (n) { <= 4 => 34.0, <= 7 => 26.0, <= 8 => 22.0, _ => 14.0 };
@@ -294,8 +277,8 @@ class _VolumeChartState extends State<_VolumeChart> {
             fitInsideHorizontally: true,
             fitInsideVertically: true,
             direction: TooltipDirection.top,
-            getTooltipItem: (group, _, rod, _) =>
-                BarTooltipItem(fmtCompact(rod.toY), AeroText.numeric(11, color: tooltipFg)),
+            getTooltipItem: (group, _, _, _) =>
+                BarTooltipItem(fmtCompact(values[group.x]), AeroText.numeric(11, color: tooltipFg)),
           ),
         ),
         titlesData: FlTitlesData(
@@ -332,8 +315,7 @@ class _VolumeChartState extends State<_VolumeChart> {
               showingTooltipIndicators: i == selected ? const [0] : const [],
               barRods: [
                 BarChartRodData(
-                  // Keep a visible stub for empty buckets so the rhythm reads.
-                  toY: math.max(values[i].toDouble(), maxY * 0.04),
+                  toY: values[i].toDouble(),
                   width: barWidth,
                   borderRadius: BorderRadius.circular(99),
                   color: peaks.contains(i) ? null : restColor,
@@ -355,11 +337,13 @@ class _VolumeChartState extends State<_VolumeChart> {
 }
 
 // ---------------------------------------------------------------------------
-// Elevated Ground Tempo banner (offline vector stand-in for the Stitch photo)
+// Best day banner (the sunset is decoration, not a weather reading)
 // ---------------------------------------------------------------------------
 
-class _TempoBanner extends StatelessWidget {
-  const _TempoBanner();
+class _BestDayBanner extends StatelessWidget {
+  const _BestDayBanner({required this.best, required this.activeDays});
+  final (DateTime, int) best;
+  final int activeDays;
 
   @override
   Widget build(BuildContext context) {
@@ -378,11 +362,11 @@ class _TempoBanner extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  AeroColors.charcoalWarm.withValues(alpha: 0.82),
-                  AeroColors.charcoalWarm.withValues(alpha: 0.35),
-                  Colors.transparent,
+                  AeroColors.charcoalWarm.withValues(alpha: 0.86),
+                  AeroColors.charcoalWarm.withValues(alpha: 0.62),
+                  AeroColors.charcoalWarm.withValues(alpha: 0.1),
                 ],
-                stops: const [0, 0.55, 1],
+                stops: const [0, 0.6, 1],
               ),
             ),
           ),
@@ -394,11 +378,11 @@ class _TempoBanner extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.nature_people_rounded, size: 15, color: AeroColors.skyCyan),
+                    const Icon(Icons.emoji_events_rounded, size: 15, color: AeroColors.skyCyan),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        'OUTDOOR DYNAMICS',
+                        'YOUR BEST DAY',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AeroText.labelCaps.copyWith(color: AeroColors.skyCyan, letterSpacing: 1.6),
@@ -410,10 +394,10 @@ class _TempoBanner extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text('Elevated Ground Tempo', style: AeroText.headlineMd.copyWith(color: Colors.white)),
+                  child: Text('${fmtInt(best.$2)} steps', style: AeroText.metricLg.copyWith(color: Colors.white)),
                 ),
                 Text(
-                  'Optimal stride symmetry recorded during Saturday sunset run.',
+                  '${DateFormat('EEEE, MMM d, y').format(best.$1)}. Highest of $activeDays day${activeDays == 1 ? '' : 's'} with steps.',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.caption.copyWith(color: Colors.white.withValues(alpha: 0.88)),
@@ -489,17 +473,32 @@ class _SunsetPainter extends CustomPainter {
 }
 
 // ---------------------------------------------------------------------------
-// Biometric telemetry row
+// Daily average + most active hour
 // ---------------------------------------------------------------------------
 
-class _CadenceCard extends StatelessWidget {
-  const _CadenceCard({required this.cadence});
-  final int cadence;
+/// Shared frame of the two half-width cards.
+class _HalfCard extends StatelessWidget {
+  const _HalfCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.visual,
+    required this.caption,
+    this.cyan = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String unit;
+  final Widget visual;
+  final String caption;
+  final bool cyan;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    const left = 50.4;
     return BentoCard(
       padding: const EdgeInsets.all(16),
       color: p.isDark ? p.card : Colors.white.withValues(alpha: 0.92),
@@ -509,22 +508,18 @@ class _CadenceCard extends StatelessWidget {
           Row(
             children: [
               AeroIconTile(
-                icon: Icons.sync_alt_rounded,
+                icon: icon,
                 size: 32,
-                background: AeroColors.cyanFixed.withValues(alpha: p.isDark ? 0.18 : 0.6),
-                foreground: p.cyan,
+                background: cyan ? AeroColors.cyanFixed.withValues(alpha: p.isDark ? 0.18 : 0.6) : null,
+                foreground: cyan ? p.cyan : null,
               ),
-              const Spacer(),
-              AeroBadge(
-                'Live',
-                background: p.isDark ? AeroColors.skyCyan.withValues(alpha: 0.18) : AeroColors.cyanFixed,
-                foreground: p.isDark ? AeroColors.skyCyan : AeroColors.onCyanFixed,
-              ),
+              const SizedBox(width: 6),
+              const Expanded(child: Align(alignment: Alignment.centerRight, child: AeroBadge('28 days'))),
             ],
           ),
           const SizedBox(height: 10),
           Text(
-            'Cadence & Balance',
+            label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AeroText.caption.copyWith(color: p.textMuted),
@@ -536,57 +531,23 @@ class _CadenceCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
-                Text(cadence > 0 ? '$cadence' : '--', style: AeroText.metricLg.copyWith(color: p.text)),
-                const SizedBox(width: 4),
-                Text('SPM', style: AeroText.labelCaps.copyWith(color: p.textMuted)),
+                Text(value, style: AeroText.metricLg.copyWith(color: cyan ? p.text : p.accentText)),
+                if (unit.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(unit, style: AeroText.labelCaps.copyWith(color: p.textMuted)),
+                ],
               ],
             ),
           ),
           const Spacer(),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text('L ${left.toStringAsFixed(1)}%', style: AeroText.labelCaps.copyWith(color: p.cyan)),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    'R ${(100 - left).toStringAsFixed(1)}%',
-                    style: AeroText.labelCaps.copyWith(color: p.textMuted),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          SizedBox(height: 28, child: visual),
           const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: SizedBox(
-              height: 8,
-              child: Row(
-                children: [
-                  const Expanded(flex: 504, child: ColoredBox(color: AeroColors.skyCyan)),
-                  const SizedBox(width: 2),
-                  Expanded(flex: 496, child: ColoredBox(color: p.isDark ? AeroColors.telemetryCyan : AeroColors.cyanDeep)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Center(
-            child: Text(
-              'Optimal Symmetry',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AeroText.caption.copyWith(color: p.cyan, fontWeight: FontWeight.w700, fontSize: 11),
-            ),
+          Text(
+            caption,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AeroText.caption.copyWith(color: p.textMuted),
           ),
         ],
       ),
@@ -594,118 +555,100 @@ class _CadenceCard extends StatelessWidget {
   }
 }
 
-class _CardioFitnessCard extends StatelessWidget {
-  const _CardioFitnessCard();
+class _DailyAverageCard extends StatelessWidget {
+  const _DailyAverageCard({required this.days, required this.goal});
+
+  /// The last 28 daily totals, oldest first.
+  final List<int> days;
+  final int goal;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    final off = p.isDark ? p.track : AeroColors.surfaceContainer;
-    return BentoCard(
-      padding: const EdgeInsets.all(16),
-      color: p.isDark ? p.card : Colors.white.withValues(alpha: 0.92),
-      child: Column(
+    final avg = averageOfActive(days);
+    final active = days.where((v) => v > 0).length;
+    final share = goal <= 0 ? 0.0 : avg / goal;
+    return _HalfCard(
+      icon: Icons.calendar_view_week_rounded,
+      label: 'Daily average',
+      value: active == 0 ? '--' : fmtInt(avg),
+      unit: 'STEPS',
+      visual: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const AeroIconTile(icon: Icons.monitor_heart_outlined, size: 32),
-              const Spacer(),
-              AeroBadge(
-                'Est.',
-                background: p.isDark ? const Color(0xFF3A2416) : AeroColors.peachFixed,
-                foreground: p.isDark ? AeroColors.peachFixed : const Color(0xFF351000),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
           Text(
-            'Cardio Fitness',
+            '${(share * 100).round()}% of goal',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AeroText.caption.copyWith(color: p.textMuted),
+            style: AeroText.numeric(12, color: p.accentText),
           ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text('48.2', style: AeroText.metricLg.copyWith(color: p.accentText)),
-                const SizedBox(width: 4),
-                Text('VO₂', style: AeroText.labelCaps.copyWith(color: p.textMuted)),
-              ],
-            ),
-          ),
-          const Spacer(),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'SUPERIOR TIER',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.labelCaps.copyWith(color: p.accentText),
-                ),
-              ),
-              Icon(Icons.verified_outlined, size: 16, color: p.accentText),
-            ],
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 8,
-            child: Row(
-              children: [
-                for (final (i, c) in [off, off, p.isDark ? const Color(0xFF5A3420) : AeroColors.peachFixed, AeroColors.tangerine].indexed) ...[
-                  if (i > 0) const SizedBox(width: 4),
-                  Expanded(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: c,
-                        borderRadius: BorderRadius.circular(99),
-                        boxShadow: i == 3
-                            ? [BoxShadow(color: AeroColors.tangerine.withValues(alpha: 0.5), blurRadius: 8)]
-                            : null,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Center(
-            child: Text(
-              'Top 5% for Age',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AeroText.caption.copyWith(color: p.textMuted, fontSize: 11),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: share.clamp(0.0, 1.0),
+              minHeight: 8,
+              backgroundColor: p.track,
+              color: AeroColors.tangerine,
             ),
           ),
         ],
       ),
+      caption: 'Over $active day${active == 1 ? '' : 's'} with steps',
+    );
+  }
+}
+
+class _ActiveHourCard extends StatelessWidget {
+  const _ActiveHourCard({required this.pattern});
+  final HourPattern pattern;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.aero;
+    final peak = pattern.peakHour;
+    final maxV = pattern.totals.reduce(math.max);
+    return _HalfCard(
+      icon: Icons.schedule_rounded,
+      cyan: true,
+      label: 'Most active hour',
+      value: peak == null ? '--' : hourRangeLabel(peak),
+      unit: '',
+      visual: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final (h, v) in pattern.totals.indexed)
+            Expanded(
+              child: Container(
+                height: maxV == 0 ? 2 : math.max(2, 28 * v / maxV),
+                margin: const EdgeInsets.symmetric(horizontal: 0.75),
+                decoration: BoxDecoration(
+                  color: v == 0 ? p.track : (h == peak ? p.cyan : AeroColors.skyCyan.withValues(alpha: 0.45)),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+        ],
+      ),
+      caption: peak == null ? 'No clear favourite hour yet' : 'About ${(pattern.peakShare * 100).round()}% of your steps',
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// Century Streak (dark #141416 card — title forced #FFFFFF, contrast fix)
+// Goal streak (dark #141416 card — title forced #FFFFFF, contrast fix)
 // ---------------------------------------------------------------------------
 
-class _CenturyStreakCard extends StatelessWidget {
-  const _CenturyStreakCard({required this.streakDays, required this.goal});
+class _GoalStreakCard extends StatelessWidget {
+  const _GoalStreakCard({required this.streakDays, required this.goal});
   final int streakDays;
   final int goal;
 
-  static const _tiers = [3, 7, 17, 30, 60, 100];
-
   @override
   Widget build(BuildContext context) {
-    final next = _tiers.firstWhere((t) => t > streakDays, orElse: () => streakDays + 1);
-    final level = _tiers.indexOf(next) + 1;
-    final progress = next == 0 ? 0.0 : (streakDays / next).clamp(0.0, 1.0);
+    final next = nextStreakMilestone(streakDays);
+    final progress = (streakDays / next).clamp(0.0, 1.0);
     final daysLeft = next - streakDays;
     final white70 = Colors.white.withValues(alpha: 0.72);
 
@@ -748,39 +691,27 @@ class _CenturyStreakCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'STREAK ACTIVE',
+                        streakDays > 0 ? 'STREAK ACTIVE' : 'NO STREAK YET',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AeroText.labelCaps.copyWith(color: AeroColors.peachFixed, letterSpacing: 1.2),
                       ),
                     ),
                     Text(
-                      '$streakDays Days',
+                      '$streakDays day${streakDays == 1 ? '' : 's'}',
                       style: AeroText.metricSm.copyWith(color: AeroColors.tangerine),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 // CONTRAST FIX: explicit #FFFFFF title on #141416.
-                Text('Century Streak', style: AeroText.headlineMd.copyWith(color: Colors.white)),
+                Text('Goal streak', style: AeroText.headlineMd.copyWith(color: Colors.white)),
                 const SizedBox(height: 4),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: '$streakDays', style: AeroText.numeric(14, weight: FontWeight.w600)),
-                      const TextSpan(text: ' consecutive days above '),
-                      TextSpan(
-                        text: '${fmtInt(goal)} steps',
-                        style: const TextStyle(color: AeroColors.peachFixed, fontWeight: FontWeight.w700),
-                      ),
-                      TextSpan(text: '! Next reward unlocks in '),
-                      TextSpan(
-                        text: '$daysLeft day${daysLeft == 1 ? '' : 's'}',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                      ),
-                      const TextSpan(text: '.'),
-                    ],
-                  ),
+                Text(
+                  streakDays > 0
+                      ? '$streakDays day${streakDays == 1 ? '' : 's'} in a row at ${fmtInt(goal)} steps or more. '
+                          'A day covered by a Streak Shield counts too.'
+                      : 'Walk ${fmtInt(goal)} steps today to start one.',
                   style: AeroText.bodyMd.copyWith(color: white70),
                 ),
                 const SizedBox(height: 14),
@@ -788,15 +719,15 @@ class _CenturyStreakCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Milestone Level $level: \'Apex Nomad\'',
+                        'Next milestone: $next days',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AeroText.caption.copyWith(color: white70),
+                        style: AeroText.numeric(12, weight: FontWeight.w600, color: white70),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '$streakDays/$next Days',
+                      '$daysLeft to go',
                       style: AeroText.numeric(12, color: Colors.white),
                     ),
                   ],
@@ -828,7 +759,7 @@ class _CenturyStreakCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Badge: Golden Pacesetter Tier II',
+                        'Shields cover missed days',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AeroText.caption.copyWith(color: AeroColors.peachFixedDim),
@@ -836,7 +767,7 @@ class _CenturyStreakCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     AeroPillButton(
-                      label: 'Claim Perks',
+                      label: 'Get a shield',
                       trailingIcon: Icons.arrow_forward_rounded,
                       tone: AeroButtonTone.ghost,
                       height: 34,
@@ -853,20 +784,25 @@ class _CenturyStreakCard extends StatelessWidget {
   }
 }
 
-class _ReadinessTile extends StatelessWidget {
-  const _ReadinessTile();
+class _GoalDaysTile extends StatelessWidget {
+  const _GoalDaysTile({required this.goalDays, required this.goal, required this.now});
+
+  /// (days at goal, days of the month that have started)
+  final (int, int) goalDays;
+  final int goal;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
+    final (hit, days) = goalDays;
     return BentoCard(
       padding: const EdgeInsets.all(16),
       color: p.isDark ? p.card : Colors.white.withValues(alpha: 0.75),
-      onTap: () => context.push(AeroRoutes.coach),
       child: Row(
         children: [
           AeroIconTile(
-            icon: Icons.hotel_class_rounded,
+            icon: Icons.event_available_rounded,
             size: 44,
             background: AeroColors.skyCyan.withValues(alpha: p.isDark ? 0.18 : 0.3),
             foreground: p.cyan,
@@ -879,8 +815,8 @@ class _ReadinessTile extends StatelessWidget {
                 Text.rich(
                   TextSpan(
                     children: [
-                      TextSpan(text: '94%', style: AeroText.numeric(19, weight: FontWeight.w700)),
-                      const TextSpan(text: ' Readiness'),
+                      TextSpan(text: '$hit', style: AeroText.numeric(19, weight: FontWeight.w700)),
+                      TextSpan(text: ' goal day${hit == 1 ? '' : 's'} in ${DateFormat('MMMM').format(now)}'),
                     ],
                   ),
                   maxLines: 1,
@@ -888,15 +824,14 @@ class _ReadinessTile extends StatelessWidget {
                   style: AeroText.titleMd.copyWith(color: p.text),
                 ),
                 Text(
-                  'Cardio load balanced. Ready for speed bursts.',
+                  'Days with ${fmtInt(goal)}+ steps, out of $days so far',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AeroText.caption.copyWith(color: p.textMuted),
+                  style: AeroText.numeric(12, weight: FontWeight.w500, color: p.textMuted).copyWith(height: 1.35),
                 ),
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, color: p.textMuted),
         ],
       ),
     );

@@ -12,6 +12,13 @@ String fmtInt(num v) => _grouped.format(v.round());
 /// `14230` -> `14.2k`, `830` -> `830`.
 String fmtCompact(num v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)}k' : '${v.round()}';
 
+/// Arrow for a real change (a fraction): up, down, or flat when it rounds to 0%.
+IconData trendIcon(double change) => switch ((change * 100).round()) {
+      > 0 => Icons.trending_up_rounded,
+      < 0 => Icons.trending_down_rounded,
+      _ => Icons.trending_flat_rounded,
+    };
+
 /// Shared header for the two Analysis-tab views: title + caps subtitle,
 /// theme toggle, and the Calories / Trends sub-view switcher underneath.
 class AnalysisHeader extends StatelessWidget {

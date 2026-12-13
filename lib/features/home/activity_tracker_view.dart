@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../app/routes.dart';
 import '../../app/shell_state.dart';
 import '../../core/state/activity_state.dart';
+import '../../core/state/step_history.dart';
 import '../../design_system/design_system.dart';
 import 'health_sync_card.dart';
 import 'home_common.dart';
@@ -39,10 +40,9 @@ class _ActivityTrackerViewState extends ConsumerState<ActivityTrackerView> {
         if (dark) _DarkHero(a: a) else _LightHero(a: a),
         const HealthSyncCard(),
         _EnergyGaitRow(a: a),
-        const _VitalsRow(),
-        if (!_coachDismissed) _CoachInsight(onDismiss: () => setState(() => _coachDismissed = true)),
+        _PatternRow(a: a, history: ref.watch(stepHistoryProvider).value),
+        if (!_coachDismissed) _CoachInsight(a: a, onDismiss: () => setState(() => _coachDismissed = true)),
         _RhythmCard(hourly: a.hourlySteps),
-        const _RecoveryCard(),
         _WeeklyCadenceCard(weekly: a.weeklySteps),
         const _QuickLogButton(),
         const _QuickStartRow(),
@@ -62,7 +62,6 @@ class _TrackerHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    final wide = MediaQuery.sizeOf(context).width >= 400;
     return Row(
       children: [
         Container(
@@ -108,10 +107,6 @@ class _TrackerHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (wide) ...[
-          AeroBadge('Pro Athlete', icon: Icons.bolt_rounded, foreground: p.cyan),
-          const SizedBox(width: 8),
-        ],
         const ThemeToggleButton(),
         const SizedBox(width: 8),
         Tooltip(
@@ -121,7 +116,11 @@ class _TrackerHeader extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(2),
               decoration: const BoxDecoration(shape: BoxShape.circle, gradient: AeroColors.tangerineGradient),
-              child: HeroCrop(size: 40, dark: p.isDark, focus: p.isDark ? HeroCrop.faceDark : HeroCrop.faceLight),
+              child: CircleAvatar(
+                radius: 20,
+                backgroundColor: p.isDark ? AeroColors.espresso : Colors.white,
+                child: Icon(Icons.person_rounded, size: 22, color: p.accentText),
+              ),
             ),
           ),
         ),
@@ -152,7 +151,7 @@ class _StatusRow extends StatelessWidget {
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              dark ? 'ESPRESSO TELEMETRY • LIVE' : 'LIVE SYNCING',
+              'COUNTED ON THIS PHONE',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AeroText.labelCaps.copyWith(
@@ -365,9 +364,9 @@ class _LightHero extends StatelessWidget {
                       divider(),
                       Expanded(
                         child: _MicroStat(
-                          icon: Icons.terrain_rounded,
-                          label: 'Climb',
-                          value: '142 m',
+                          icon: Icons.local_fire_department_rounded,
+                          label: 'Burned',
+                          value: '${fmtInt(a.kcal)} kcal',
                           showIcon: icons,
                         ),
                       ),
@@ -465,7 +464,7 @@ class _DarkHero extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Daily Kinetic Output',
+                      'Steps today',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AeroText.titleMd.copyWith(color: p.text),
@@ -783,7 +782,7 @@ class _EnergyGaitRow extends StatelessWidget {
                     icon: Icons.speed_rounded,
                     iconBg: p.isDark ? Colors.white : AeroColors.charcoal,
                     iconFg: p.isDark ? AeroColors.charcoal : Colors.white,
-                    label: 'Gait',
+                    label: 'Cadence',
                   ),
                   const SizedBox(height: 12),
                   FittedBox(
@@ -792,17 +791,17 @@ class _EnergyGaitRow extends StatelessWidget {
                     child: Text.rich(
                       TextSpan(children: [
                         TextSpan(
-                          text: a.avgPaceKmh.toStringAsFixed(1),
+                          text: a.cadenceSpm > 0 ? '${a.cadenceSpm}' : '--',
                           style: AeroText.numeric(30, color: p.text),
                         ),
                         TextSpan(
-                          text: ' km/h',
+                          text: ' spm',
                           style: AeroText.caption.copyWith(color: p.textMuted, fontWeight: FontWeight.w600),
                         ),
                       ]),
                     ),
                   ),
-                  Text('Avg pace', style: AeroText.caption.copyWith(color: p.textMuted)),
+                  Text(a.cadenceSpm > 0 ? 'Steps a minute, now' : 'Shows while you walk', style: AeroText.caption.copyWith(color: p.textMuted)),
                   const Spacer(),
                   const SizedBox(height: 10),
                   Container(
@@ -810,11 +809,11 @@ class _EnergyGaitRow extends StatelessWidget {
                     decoration: BoxDecoration(color: _sunken(p), borderRadius: BorderRadius.circular(99)),
                     child: Row(
                       children: [
-                        Icon(Icons.directions_run_rounded, size: 13, color: p.accentText),
+                        Icon(Icons.route_rounded, size: 13, color: p.accentText),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            'Cadence',
+                            'Today',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AeroText.caption.copyWith(color: p.textMuted, fontWeight: FontWeight.w600),
@@ -822,9 +821,9 @@ class _EnergyGaitRow extends StatelessWidget {
                         ),
                         Text.rich(
                           TextSpan(children: [
-                            numSpan('${a.cadenceSpm}', size: 13, color: p.text),
+                            numSpan(a.distanceKm.toStringAsFixed(1), size: 13, color: p.text),
                             TextSpan(
-                              text: ' spm',
+                              text: ' km',
                               style: AeroText.caption.copyWith(fontSize: 10, color: p.textMuted),
                             ),
                           ]),
@@ -872,50 +871,75 @@ class _CardTop extends StatelessWidget {
       );
 }
 
-// ─────────────────────── Heart rate + elevation ───────────────────────
+// ─────────────────────── Best hour + 7-day average ───────────────────────
 
-class _VitalsRow extends StatelessWidget {
-  const _VitalsRow();
+/// The highest value when it really stands out, else null. Steps taken while the
+/// app was closed are spread evenly over that time, so a small "best" hour in a
+/// flat day says nothing about when the user walked.
+int? clearPeak(List<int> values) {
+  final active = values.where((v) => v > 0).toList();
+  if (active.isEmpty) return null;
+  final best = active.reduce(math.max);
+  final mean = active.reduce((x, y) => x + y) / active.length;
+  return best >= 300 && (active.length == 1 || best >= mean * 1.5) ? best : null;
+}
 
-  // Static demo telemetry (no sensor source yet): ECG-like pulse + hill profile.
-  static const List<double> _pulse = [
-    11.0, 11, 11, 11.5, 11, 5, 20, 7, 12.5, 11, 11, 11, 11, 11.5, 11, 4, 21, 6, 12, 11, 11, 11,
-  ];
-  static const List<double> _hill = [3.0, 4, 5, 7, 10, 12.5, 13, 12, 11.5, 12, 13.5, 15, 16, 15, 14.5, 15.5, 17];
+/// Two patterns the step ledger really contains. (A phone has no heart-rate
+/// sensor or reliable climb source, so nothing of that kind is shown.)
+class _PatternRow extends StatelessWidget {
+  const _PatternRow({required this.a, required this.history});
+  final ActivitySnapshot a;
+  final StepHistory? history;
+
+  static String _hour(int h) => '${h % 12 == 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}';
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    final cyanLine = p.isDark ? AeroColors.skyCyan : AeroColors.telemetryCyan;
+    final best = clearPeak(a.hourlySteps);
+    final week = history?.lastDays(7) ?? List<int>.filled(7, 0);
+    final walked = week.where((v) => v > 0).toList();
+    final avg = walked.isEmpty ? 0 : walked.reduce((x, y) => x + y) ~/ walked.length;
+    final goalDays = week.where((v) => v >= a.goal).length;
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: _VitalCard(
-              icon: Icons.favorite_border_rounded,
+              icon: Icons.schedule_rounded,
               tint: p.cyan,
-              badge: 'Zone 2',
-              label: 'Heart Rate',
-              value: '134',
-              unit: 'bpm',
-              footer: 'Aerobic endurance tier',
+              badge: 'Today',
+              label: 'Best hour',
+              value: best == null ? '--' : _hour(a.hourlySteps.indexOf(best)),
+              unit: '',
+              footer: best == null ? 'No clear best hour yet' : '${fmtInt(best)} steps',
               glow: AeroColors.skyCyan,
-              chart: _sparkline(_pulse, cyanLine, curved: false, fill: false),
+              chart: _sparkline(
+                [for (final v in a.hourlySteps) v.toDouble()],
+                p.isDark ? AeroColors.skyCyan : AeroColors.telemetryCyan,
+                curved: false,
+                fill: false,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: _VitalCard(
-              icon: Icons.landscape_rounded,
+              icon: Icons.date_range_rounded,
               tint: p.accentText,
-              badge: 'Climb',
-              label: 'Elevation Gain',
-              value: '142',
-              unit: 'm',
-              footer: 'Peak grade: 6.4% incline',
+              badge: '7 days',
+              label: 'Daily average',
+              value: walked.isEmpty ? '--' : fmtInt(avg),
+              unit: walked.isEmpty ? '' : 'steps',
+              footer: 'Goal met $goalDays of 7 days',
               glow: AeroColors.tangerine,
-              chart: _sparkline(_hill, AeroColors.tangerine, curved: true, fill: true),
+              chart: _sparkline(
+                [for (final v in week) v.toDouble()],
+                AeroColors.tangerine,
+                curved: true,
+                fill: true,
+              ),
             ),
           ),
         ],
@@ -924,7 +948,7 @@ class _VitalsRow extends StatelessWidget {
   }
 
   static Widget _sparkline(List<double> ys, Color color, {required bool curved, required bool fill}) {
-    final maxY = ys.reduce(math.max) + 3;
+    final maxY = math.max(1, ys.reduce(math.max)) * 1.15;
     return LineChart(
       LineChartData(
         minX: 0,
@@ -1081,7 +1105,8 @@ TextSpan _numbersIn(String text, Color color, {double size = 12}) {
 // ─────────────────────────── Coach insight ───────────────────────────
 
 class _CoachInsight extends StatelessWidget {
-  const _CoachInsight({required this.onDismiss});
+  const _CoachInsight({required this.a, required this.onDismiss});
+  final ActivitySnapshot a;
   final VoidCallback onDismiss;
 
   @override
@@ -1135,7 +1160,7 @@ class _CoachInsight extends StatelessWidget {
                             style: AeroText.titleMd.copyWith(fontSize: 14, color: p.text),
                           ),
                           AeroBadge(
-                            'Optimal Gait',
+                            'Today',
                             background: AeroColors.tangerine.withValues(alpha: 0.12),
                             foreground: p.accentText,
                           ),
@@ -1143,17 +1168,19 @@ class _CoachInsight extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text('Just now', style: AeroText.caption.copyWith(fontSize: 11, color: p.textMuted)),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text.rich(
                   TextSpan(children: [
-                    const TextSpan(text: 'Stride AI detected optimal gait efficiency '),
-                    numSpan('(+8%)', size: 14, color: p.accentText),
-                    const TextSpan(text: '. Recommend a '),
-                    numSpan('12', size: 14, weight: FontWeight.w500, color: p.textMuted),
-                    const TextSpan(text: '-min brisk cooldown to lock in recovery.'),
+                    if (a.remaining == 0)
+                      const TextSpan(text: 'You reached your step goal today. Well done!')
+                    else ...[
+                      numSpan(fmtInt(a.remaining), size: 14, color: p.accentText),
+                      const TextSpan(text: ' steps to your goal. That is about '),
+                      numSpan('${(a.remaining / 110).ceil()}', size: 14, color: p.accentText),
+                      const TextSpan(text: ' minutes of brisk walking.'),
+                    ],
                   ]),
                   style: AeroText.bodyMd.copyWith(color: p.textMuted, height: 1.4),
                 ),
@@ -1163,7 +1190,7 @@ class _CoachInsight extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     AeroPillButton(
-                      label: 'Start Cooldown',
+                      label: 'Start a walk',
                       icon: Icons.play_arrow_rounded,
                       height: 36,
                       onPressed: () => context.push(AeroRoutes.liveWalk),
@@ -1216,7 +1243,7 @@ class _RhythmCard extends StatelessWidget {
     final maxV = buckets.fold<int>(0, math.max);
     final ranked = [for (var i = 0; i < buckets.length; i++) i]..sort((x, y) => buckets[y].compareTo(buckets[x]));
     final peaks = maxV == 0 ? <int>{} : ranked.take(2).where((i) => buckets[i] > 0).toSet();
-    final peakIdx = maxV == 0 ? null : ranked.first;
+    final peakIdx = clearPeak(buckets) == null ? null : ranked.first;
 
     return BentoCard(
       child: Column(
@@ -1252,7 +1279,7 @@ class _RhythmCard extends StatelessWidget {
                     const SizedBox(width: 5),
                     Text.rich(
                       peakIdx == null
-                          ? const TextSpan(text: 'No steps yet')
+                          ? const TextSpan(text: 'No clear peak')
                           : TextSpan(children: [
                               const TextSpan(text: 'Peak at '),
                               numSpan(_hourLabel(_startHours[peakIdx], long: true),
@@ -1363,141 +1390,6 @@ class _RhythmCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────── Recovery card ───────────────────────────
-
-class _RecoveryCard extends StatelessWidget {
-  const _RecoveryCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.aero;
-    return BentoCard(
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: Stack(
-          children: [
-            Positioned(
-              top: -40,
-              right: -40,
-              child: GlowBlob(size: 150, color: AeroColors.tangerine.withValues(alpha: p.isDark ? 0.2 : 0.1)),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 52,
-                    height: 52,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.bottomLeft,
-                              end: Alignment.topRight,
-                              colors: [AeroColors.tangerineDeep, AeroColors.tangerine],
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: const [
-                              BoxShadow(color: Color(0x66FF7A2F), blurRadius: 16, offset: Offset(0, 4)),
-                            ],
-                          ),
-                          child: const Icon(Icons.bedtime_rounded, color: Colors.white, size: 24),
-                        ),
-                        Positioned(
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: BoxDecoration(
-                              color: AeroColors.skyCyan,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: p.isDark ? AeroColors.espressoCard : Colors.white, width: 2),
-                            ),
-                            child: const Icon(Icons.auto_awesome, size: 9, color: AeroColors.onCyanFixed),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Adaptive Recovery',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: AeroText.headlineMd.copyWith(color: p.text, height: 1.2),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            AeroBadge(
-                              'Night Sync',
-                              background: p.isDark ? const Color(0xFF2D2420) : AeroColors.surfaceHigh,
-                              foreground: p.isDark ? AeroColors.peachFixedDim : AeroColors.tangerineDeep,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text.rich(
-                          TextSpan(children: [
-                            const TextSpan(text: 'You hit peak velocity during your sunset sprint at '),
-                            numSpan('18:42', size: 14, weight: FontWeight.w500, color: p.textMuted),
-                            const TextSpan(text: '. Muscular strain is moderately elevated.'),
-                          ]),
-                          style: AeroText.bodyMd.copyWith(color: p.textMuted, height: 1.5),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(color: _sunken(p), borderRadius: BorderRadius.circular(14)),
-                          child: Row(
-                            children: [
-                              Icon(Icons.nights_stay_rounded, size: 18, color: p.cyan),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Recommended Rest',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AeroText.caption.copyWith(color: p.textMuted, fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '7h 45m',
-                                style: AeroText.metricSm.copyWith(
-                                  color: p.isDark ? AeroColors.peachFixed : AeroColors.tangerineDeep,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 // ──────────────────────── Weekly kinetic cadence ────────────────────────
 
 class _WeeklyCadenceCard extends StatelessWidget {
@@ -1530,8 +1422,8 @@ class _WeeklyCadenceCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Weekly Kinetic Cadence', style: AeroText.titleMd.copyWith(color: p.text)),
-                    Text('Mon - Sun Momentum', style: AeroText.caption.copyWith(color: p.textMuted)),
+                    Text('This week', style: AeroText.titleMd.copyWith(color: p.text)),
+                    Text('Steps per day', style: AeroText.caption.copyWith(color: p.textMuted)),
                   ],
                 ),
               ),
@@ -1641,13 +1533,6 @@ class _WeeklyCadenceCard extends StatelessWidget {
 class _QuickLogButton extends ConsumerWidget {
   const _QuickLogButton();
 
-  static String get _partOfDay {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'Morning';
-    if (h < 17) return 'Afternoon';
-    return 'Evening';
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.aero;
@@ -1662,7 +1547,7 @@ class _QuickLogButton extends ConsumerWidget {
             margin: const EdgeInsets.fromLTRB(16, 0, 16, AeroFloatingBottomDock.clearance + 8),
             content: Text.rich(
               TextSpan(children: [
-                const TextSpan(text: 'Electrolytes logged! '),
+                const TextSpan(text: 'Water logged! '),
                 numSpan('+250ml', size: 14, color: AeroColors.peachFixed),
                 const TextSpan(text: ' • '),
                 numSpan('${h.litres} L', size: 14, weight: FontWeight.w600, color: Colors.white),
@@ -1691,7 +1576,7 @@ class _QuickLogButton extends ConsumerWidget {
                 Flexible(
                   child: Text.rich(
                     TextSpan(children: [
-                      TextSpan(text: 'Quick Log: $_partOfDay Rehydration '),
+                      const TextSpan(text: 'Log a glass of water '),
                       numSpan('(+250ml)', size: 14, weight: FontWeight.w600, color: p.text),
                     ]),
                     maxLines: 1,

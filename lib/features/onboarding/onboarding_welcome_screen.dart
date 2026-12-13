@@ -247,7 +247,7 @@ class _PrecisionCapsule extends StatelessWidget {
           const PulsingDot(color: AeroColors.cyanDeep, size: 7),
           const SizedBox(width: 2),
           Text(
-            'ZERO BATTERY DRAIN • 99.4% PRECISION',
+            'NO GPS • WORKS OFFLINE',
             style: AeroText.labelCaps.copyWith(color: AeroColors.cyanDeep, fontSize: 10, letterSpacing: 0.2),
           ),
         ],
@@ -579,9 +579,9 @@ class _BiomechanicalBadge extends StatelessWidget {
           Text.rich(
             const TextSpan(
               children: [
-                TextSpan(text: 'BIOMECHANICAL HUB • '),
+                TextSpan(text: 'STEP SENSOR • '),
                 TextSpan(
-                  text: '0.02% BATTERY/HR',
+                  text: 'NO GPS USED',
                   style: TextStyle(color: AeroColors.cyanFixed),
                 ),
               ],
@@ -648,7 +648,7 @@ class _DarkCard extends StatelessWidget {
                     icon: Icons.directions_car_rounded,
                     iconColor: AeroColors.skyCyan,
                     title: 'Auto-Pause Transit',
-                    subtitle: 'AI Velocity Gate',
+                    subtitle: 'Car and bus filter',
                   ),
                 ),
               ],

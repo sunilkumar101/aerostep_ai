@@ -7,9 +7,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routes.dart';
 import '../../app/shell_state.dart';
+import '../../core/data/aero_database.dart';
 import '../../core/state/activity_state.dart';
+import '../../core/state/app_settings.dart';
+import '../../core/state/step_history.dart';
+import '../../core/workout/workout_session.dart';
 import '../../design_system/design_system.dart';
+import 'analysis_data.dart';
 import 'widgets/analysis_header.dart';
+import 'widgets/analysis_status_card.dart';
 
 /// Analysis tab, view 0 — `aerostep_ai_analysis_active_calories`.
 class AnalysisCaloriesView extends ConsumerWidget {
@@ -19,33 +25,77 @@ class AnalysisCaloriesView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final a = ref.watch(activityProvider);
     final shields = ref.watch(streakShieldProvider);
+    final history = ref.watch(stepHistoryProvider).value;
+    final isNew = history != null && history.activeDays == 0 && a.steps == 0 && a.kcal == 0;
+    final week = _WeekData.of(
+      activity: a,
+      history: history,
+      workouts: ref.watch(recentWorkoutsProvider).value ?? const [],
+      weightKg: ref.watch(userProfileProvider.select((u) => u.weightKg)),
+    );
     return AeroScrollPage(
       children: [
-        const AnalysisHeader(title: 'Analysis', subtitle: 'Active calories & cadence', icon: Icons.query_stats_rounded),
-        _WeeklySummaryCard(activity: a),
-        _ActiveMetricsSheet(activity: a),
+        const AnalysisHeader(title: 'Analysis', subtitle: 'Steps & calories', icon: Icons.query_stats_rounded),
+        if (isNew)
+          const AnalysisStatusCard.empty()
+        else ...[
+          _WeeklySummaryCard(week: week, goal: a.goal),
+          _ActiveMetricsSheet(activity: a, weekAverage: averageOfActive(week.steps)),
+        ],
         _StreakShieldSection(streakDays: a.streakDays, shields: shields),
-        const _CoachTip(),
+        _GoalTip(steps: a.steps, goal: a.goal),
       ],
     );
   }
 }
 
-/// Active kcal burned per step, derived from today's numbers when available.
-double _kcalPerStep(ActivitySnapshot a) => a.steps > 0 && a.kcal > 0 ? a.kcal / a.steps : 0.045;
+/// This week's real numbers, Monday first.
+class _WeekData {
+  const _WeekData({required this.steps, required this.lastWeek, required this.kcal, required this.change});
+
+  factory _WeekData.of({
+    required ActivitySnapshot activity,
+    required StepHistory? history,
+    required List<Workout> workouts,
+    required double weightKg,
+  }) {
+    final days = history?.weekDays ?? weekDaysOf(DateTime.now());
+    final steps = history == null ? activity.weeklySteps : days.map(history.stepsOn).toList();
+    return _WeekData(
+      steps: steps,
+      lastWeek: [
+        for (final d in days) history?.stepsOn(d.subtract(const Duration(days: 7))) ?? 0,
+      ],
+      kcal: dailyKcal(days: days, steps: steps, workouts: workouts, weightKg: weightKg),
+      change: history == null ? null : weekChangeIfCovered(history),
+    );
+  }
+
+  final List<int> steps;
+  final List<int> lastWeek;
+
+  /// Estimated calories per day.
+  final List<int> kcal;
+
+  /// Against the same days of last week, null without a full earlier week.
+  final double? change;
+
+  int get totalSteps => steps.fold(0, (a, b) => a + b);
+  bool get hasLastWeek => lastWeek.any((v) => v > 0);
+}
 
 // ---------------------------------------------------------------------------
 // Weekly Summary (Tangerine hero with Trio-Bar chart)
 // ---------------------------------------------------------------------------
 
 class _WeeklySummaryCard extends ConsumerWidget {
-  const _WeeklySummaryCard({required this.activity});
-  final ActivitySnapshot activity;
+  const _WeeklySummaryCard({required this.week, required this.goal});
+  final _WeekData week;
+  final int goal;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final a = activity;
-    final kcalDailyAvg = (a.weeklyTotal * _kcalPerStep(a) / 7).round();
+    final change = week.change;
     return TangerineCard(
       radius: 32,
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
@@ -70,10 +120,10 @@ class _WeeklySummaryCard extends ConsumerWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'WEEKLY SUMMARY',
+                      'THIS WEEK',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 12),
+                      style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 14),
                     ),
                   ),
                   _PeriodPill(onTap: () => ref.read(analysisSubViewProvider.notifier).set(1)),
@@ -81,8 +131,8 @@ class _WeeklySummaryCard extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Total Steps & Burn',
-                style: AeroText.bodyLg.copyWith(color: Colors.white.withValues(alpha: 0.9)),
+                'Total steps',
+                style: AeroText.bodyLg.copyWith(color: Colors.white),
               ),
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -91,52 +141,36 @@ class _WeeklySummaryCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Text(fmtInt(a.weeklyTotal), style: AeroText.displayHeroMobile.copyWith(color: Colors.white)),
+                    Text(fmtInt(week.totalSteps), style: AeroText.displayHeroMobile.copyWith(color: Colors.white)),
                     const SizedBox(width: 6),
-                    Text('STEPS', style: AeroText.labelCaps.copyWith(color: Colors.white.withValues(alpha: 0.85))),
+                    Text('STEPS', style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 14)),
                   ],
                 ),
               ),
               const SizedBox(height: 6),
-              Row(
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
-                    child: const Icon(Icons.trending_up_rounded, size: 14, color: Colors.white),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: fmtInt(kcalDailyAvg), style: AeroText.numeric(14, weight: FontWeight.w600)),
-                          const TextSpan(text: ' kcal daily avg • '),
-                          TextSpan(text: '+14.2%', style: AeroText.numeric(14, weight: FontWeight.w700)),
-                          const TextSpan(text: ' vs last week'),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AeroText.bodyMd.copyWith(color: Colors.white),
-                    ),
-                  ),
-                ],
+              _HeroLine(
+                icon: Icons.local_fire_department_rounded,
+                value: 'About ${fmtInt(averageOfActive(week.kcal))} kcal',
+                text: ' a day on active days',
+              ),
+              const SizedBox(height: 6),
+              _HeroLine(
+                icon: change == null ? Icons.event_note_rounded : trendIcon(change),
+                value: formatChange(change) ?? '',
+                text: change == null ? 'Needs a full earlier week to compare' : ' so far vs the same days last week',
               ),
               const SizedBox(height: 18),
-              SizedBox(height: 150, child: _TrioBarChart(activity: a)),
+              SizedBox(height: 150, child: _TrioBarChart(week: week, goal: goal)),
               const SizedBox(height: 10),
               Divider(height: 1, color: Colors.white.withValues(alpha: 0.25)),
               const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 14,
+                runSpacing: 4,
                 children: [
-                  const Flexible(child: _LegendDot(color: Colors.white, label: 'Step Activity')),
-                  const Flexible(child: _LegendDot(color: AeroColors.skyCyan, label: 'Burn Pace')),
-                  Flexible(
-                    child: _LegendDot(color: AeroColors.charcoal.withValues(alpha: 0.65), label: 'Base Goal'),
-                  ),
+                  _LegendDot(color: AeroColors.charcoal.withValues(alpha: 0.65), label: 'Goal'),
+                  if (week.hasLastWeek) const _LegendDot(color: AeroColors.skyCyan, label: 'Last week'),
+                  const _LegendDot(color: Colors.white, label: 'This week'),
                 ],
               ),
             ],
@@ -145,6 +179,40 @@ class _WeeklySummaryCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Icon disc + one figure + plain text on the tangerine hero.
+class _HeroLine extends StatelessWidget {
+  const _HeroLine({required this.icon, required this.value, required this.text});
+  final IconData icon;
+  final String value;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), shape: BoxShape.circle),
+            child: Icon(icon, size: 14, color: Colors.white),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: value, style: AeroText.numeric(14, weight: FontWeight.w700)),
+                  TextSpan(text: text),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AeroText.bodyMd.copyWith(color: Colors.white),
+            ),
+          ),
+        ],
+      );
 }
 
 class _PeriodPill extends StatelessWidget {
@@ -192,29 +260,27 @@ class _LegendDot extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AeroText.caption.copyWith(color: Colors.white.withValues(alpha: 0.9)),
+              style: AeroText.bodyMd.copyWith(color: Colors.white),
             ),
           ),
         ],
       );
 }
 
-/// Grouped bars per weekday: Base Goal (charcoal), Burn Pace (cyan), Step Activity (white).
+/// Grouped bars per weekday, all in steps: goal (charcoal), the same day last
+/// week (cyan) and this week (white).
 class _TrioBarChart extends StatelessWidget {
-  const _TrioBarChart({required this.activity});
-  final ActivitySnapshot activity;
+  const _TrioBarChart({required this.week, required this.goal});
+  final _WeekData week;
+  final int goal;
 
-  // Relative walking intensity per weekday (brisk vs. leisurely) used to shape
-  // the Burn Pace series until per-day kcal history is persisted.
-  static const _intensity = [0.84, 0.9, 0.86, 1.06, 0.93, 0.97, 0.9];
   static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
   @override
   Widget build(BuildContext context) {
-    final steps = activity.weeklySteps;
-    final goal = activity.goal.toDouble();
-    final burn = [for (var i = 0; i < 7; i++) steps[i] * _intensity[i]];
-    final maxY = [goal, ...steps.map((e) => e.toDouble()), ...burn].reduce(math.max) * 1.08;
+    final steps = week.steps;
+    final lastWeek = week.lastWeek;
+    final maxY = [goal, ...steps, ...lastWeek].reduce(math.max) * 1.08;
     final today = DateTime.now().weekday - 1;
 
     BarChartRodData rod(double y, Color c, double w) => BarChartRodData(
@@ -243,8 +309,8 @@ class _TrioBarChart extends StatelessWidget {
               final i = group.x;
               final text = switch (rodIndex) {
                 0 => 'Goal ${fmtCompact(goal)}',
-                1 => 'Burn ${(steps[i] * _kcalPerStep(activity)).round()} kcal',
-                _ => '${fmtInt(steps[i])} steps',
+                1 => 'Last week ${fmtInt(lastWeek[i])}',
+                _ => '${fmtInt(steps[i])} steps\n~${fmtInt(week.kcal[i])} kcal',
               };
               return BarTooltipItem(text, AeroText.numeric(11, color: Colors.white));
             },
@@ -257,15 +323,15 @@ class _TrioBarChart extends StatelessWidget {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 24,
+              reservedSize: 28,
               getTitlesWidget: (v, meta) => SideTitleWidget(
                 meta: meta,
                 space: 6,
                 child: Text(
                   _labels[v.toInt()],
                   style: AeroText.labelCaps.copyWith(
-                    fontSize: 10,
-                    color: Colors.white.withValues(alpha: v.toInt() == today ? 1 : 0.8),
+                    fontSize: 14,
+                    color: Colors.white,
                     fontWeight: v.toInt() == today ? FontWeight.w800 : FontWeight.w600,
                   ),
                 ),
@@ -279,8 +345,8 @@ class _TrioBarChart extends StatelessWidget {
               x: i,
               barsSpace: 2,
               barRods: [
-                rod(goal, AeroColors.charcoal.withValues(alpha: 0.6), 6),
-                rod(burn[i], AeroColors.skyCyan, 6),
+                rod(goal.toDouble(), AeroColors.charcoal.withValues(alpha: 0.6), 6),
+                rod(lastWeek[i].toDouble(), AeroColors.skyCyan, 6),
                 rod(steps[i].toDouble(), Colors.white, 8),
               ],
             ),
@@ -296,8 +362,9 @@ class _TrioBarChart extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _ActiveMetricsSheet extends StatelessWidget {
-  const _ActiveMetricsSheet({required this.activity});
+  const _ActiveMetricsSheet({required this.activity, required this.weekAverage});
   final ActivitySnapshot activity;
+  final int weekAverage;
 
   @override
   Widget build(BuildContext context) {
@@ -312,18 +379,19 @@ class _ActiveMetricsSheet extends StatelessWidget {
         children: [
           Row(
             children: [
-              Flexible(
+              Expanded(
                 child: Text(
-                  'Active Metrics',
+                  'Today',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.headlineMd.copyWith(color: p.text),
                 ),
               ),
-              const SizedBox(width: 6),
-              Icon(Icons.insights_rounded, size: 18, color: p.accentText),
-              const Spacer(),
-              const _LiveTelemetryBadge(),
+              // Only while the step sensor reports a walking rhythm.
+              if (a.cadenceSpm > 0) ...[
+                const SizedBox(width: 8),
+                _CadenceBadge(cadenceSpm: a.cadenceSpm),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -332,7 +400,7 @@ class _ActiveMetricsSheet extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: _StepsTallCard(activity: a)),
+                Expanded(child: _StepsTallCard(activity: a, weekAverage: weekAverage)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -341,33 +409,24 @@ class _ActiveMetricsSheet extends StatelessWidget {
                       Expanded(
                         child: _CapsuleMetricCard(
                           value: '${fmtInt(a.kcal)} kcal',
-                          label: 'Active Cardio',
+                          label: 'Calories',
                           capsuleColor: AeroColors.skyCyan.withValues(alpha: p.isDark ? 0.22 : 0.2),
                           iconColor: p.cyan,
                           icon: Icons.local_fire_department_rounded,
                           capsuleLeading: true,
-                          footer: AeroBadge(
-                            'Peak',
-                            background: p.isDark ? const Color(0xFF3A2416) : AeroColors.peachFixed,
-                            foreground: p.isDark ? AeroColors.peachFixed : const Color(0xFF351000),
-                          ),
+                          footer: _footer(p, 'Estimate'),
                         ),
                       ),
                       const SizedBox(height: 12),
                       Expanded(
                         child: _CapsuleMetricCard(
                           value: '${a.distanceKm.toStringAsFixed(1)} km',
-                          label: 'Distance & Pace',
+                          label: 'Distance',
                           capsuleColor: AeroColors.charcoal,
                           iconColor: AeroColors.skyCyan,
                           icon: Icons.explore_outlined,
                           capsuleLeading: false,
-                          footer: Text(
-                            _paceLabel(a),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AeroText.caption.copyWith(color: p.textMuted, fontSize: 11),
-                          ),
+                          footer: _footer(p, 'From step length'),
                         ),
                       ),
                     ],
@@ -381,15 +440,17 @@ class _ActiveMetricsSheet extends StatelessWidget {
     );
   }
 
-  static String _paceLabel(ActivitySnapshot a) {
-    if (a.activeMinutes <= 0 || a.distanceKm <= 0) return 'Pace pending';
-    final kmh = a.distanceKm / (a.activeMinutes / 60);
-    return '${kmh.toStringAsFixed(1)} km/h steady';
-  }
+  static Widget _footer(AeroPalette p, String text) => Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: AeroText.caption.copyWith(color: p.textMuted, fontSize: 11),
+      );
 }
 
-class _LiveTelemetryBadge extends StatelessWidget {
-  const _LiveTelemetryBadge();
+class _CadenceBadge extends StatelessWidget {
+  const _CadenceBadge({required this.cadenceSpm});
+  final int cadenceSpm;
 
   @override
   Widget build(BuildContext context) {
@@ -405,7 +466,7 @@ class _LiveTelemetryBadge extends StatelessWidget {
         children: [
           PulsingDot(color: p.cyan, size: 6),
           const SizedBox(width: 2),
-          Text('LIVE', style: AeroText.labelCaps.copyWith(color: p.cyan)),
+          Text('$cadenceSpm STEPS/MIN', style: AeroText.labelCaps.copyWith(color: p.cyan)),
         ],
       ),
     );
@@ -413,16 +474,17 @@ class _LiveTelemetryBadge extends StatelessWidget {
 }
 
 class _StepsTallCard extends StatelessWidget {
-  const _StepsTallCard({required this.activity});
+  const _StepsTallCard({required this.activity, required this.weekAverage});
   final ActivitySnapshot activity;
+
+  /// Average of this week's days that have steps.
+  final int weekAverage;
 
   @override
   Widget build(BuildContext context) {
     final a = activity;
-    final dailyAvg = (a.weeklyTotal / 7).round();
     final delta = a.steps - a.goal;
-    final deltaLabel = delta >= 0 ? '+${fmtInt(delta)} vs goal' : '${fmtInt(-delta)} to goal';
-    final white80 = Colors.white.withValues(alpha: 0.8);
+    final deltaLabel = delta >= 0 ? '+${fmtInt(delta)} over goal' : '${fmtInt(-delta)} to goal';
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -459,28 +521,22 @@ class _StepsTallCard extends StatelessWidget {
                   child: Text(fmtInt(a.steps), style: AeroText.metricLg.copyWith(color: Colors.white)),
                 ),
                 Text(
-                  'STEPS TODAY',
+                  'STEPS',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AeroText.labelCaps.copyWith(color: white80),
+                  style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 14),
                 ),
                 const SizedBox(height: 8),
                 Text.rich(
                   TextSpan(
                     children: [
-                      const TextSpan(text: 'Daily avg '),
-                      TextSpan(text: fmtInt(dailyAvg), style: AeroText.numeric(14, weight: FontWeight.w700)),
+                      const TextSpan(text: 'Week avg '),
+                      TextSpan(text: fmtInt(weekAverage), style: AeroText.numeric(14, weight: FontWeight.w700)),
                     ],
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.bodyMd.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  'Brisk walk • Level 2',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.caption.copyWith(color: Colors.white.withValues(alpha: 0.9), fontSize: 11),
                 ),
                 const SizedBox(height: 8),
                 Container(
@@ -489,24 +545,9 @@ class _StepsTallCard extends StatelessWidget {
                     color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(99),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        delta >= 0 ? Icons.north_east_rounded : Icons.flag_rounded,
-                        size: 13,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          deltaLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 10),
-                        ),
-                      ),
-                    ],
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(deltaLabel, style: AeroText.numeric(14, color: Colors.white)),
                   ),
                 ),
               ],
@@ -615,21 +656,7 @@ class _StreakShieldSection extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Text(
-                  'Prioritize proper recovery & streak',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.titleMd.copyWith(color: p.text),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text('AI Stride', style: AeroText.caption.copyWith(color: p.accentText, fontWeight: FontWeight.w700)),
-            ],
-          ),
+          child: Text('Protect your streak', style: AeroText.titleMd.copyWith(color: p.text)),
         ),
         const SizedBox(height: 8),
         Container(
@@ -688,34 +715,36 @@ class _StreakShieldSection extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text(
-                                  active ? 'Streak Shield Active' : 'Earn a Streak Shield',
+                                  active ? 'Shield ready' : 'Get a shield',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AeroText.titleMd.copyWith(color: Colors.white, fontSize: 15),
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.22),
-                                  borderRadius: BorderRadius.circular(99),
+                              if (streakDays > 0) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    'DAY $streakDays',
+                                    style: AeroText.labelCaps.copyWith(color: AeroColors.charcoal),
+                                  ),
                                 ),
-                                child: Text(
-                                  'DAY $streakDays',
-                                  style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 9),
-                                ),
-                              ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 2),
                           Text(
                             active
-                                ? '$shields shield${shields == 1 ? '' : 's'} ready • walking advice & recovery windows'
-                                : 'Watch a short video to guard your rest day',
-                            maxLines: 1,
+                                ? 'You have $shields. Each one covers one missed day.'
+                                : 'Watch a short video to cover one missed day.',
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: AeroText.caption.copyWith(color: Colors.white.withValues(alpha: 0.9), fontSize: 11),
+                            style: AeroText.bodyMd.copyWith(color: Colors.white),
                           ),
                         ],
                       ),
@@ -738,36 +767,34 @@ class _StreakShieldSection extends StatelessWidget {
   }
 }
 
-class _CoachTip extends StatelessWidget {
-  const _CoachTip();
+/// What is left to today's goal, in steps and walking time.
+class _GoalTip extends StatelessWidget {
+  const _GoalTip({required this.steps, required this.goal});
+  final int steps;
+  final int goal;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
+    final left = goal - steps;
+    final text = left <= 0
+        ? 'You reached your goal of ${fmtInt(goal)} steps today.'
+        : '${fmtInt(left)} steps to go today. At 100 steps a minute that takes about ${fmtInt((left / 100).ceil())} min.';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: p.card,
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: p.cardBorder),
       ),
       child: Row(
         children: [
-          Icon(Icons.auto_awesome_rounded, size: 18, color: p.accentText),
+          Icon(left <= 0 ? Icons.check_circle_rounded : Icons.flag_rounded, size: 18, color: p.accentText),
           const SizedBox(width: 10),
           Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(text: 'Coach Tip: ', style: TextStyle(color: p.text, fontWeight: FontWeight.w700)),
-                  const TextSpan(text: 'Evening 15-min walk burns '),
-                  TextSpan(text: '92', style: AeroText.numeric(12, weight: FontWeight.w600)),
-                  const TextSpan(text: ' kcal & regulates glycemic recovery.'),
-                ],
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AeroText.caption.copyWith(color: p.textMuted),
+            child: Text(
+              text,
+              style: AeroText.numeric(13, weight: FontWeight.w500, color: p.text).copyWith(height: 1.4),
             ),
           ),
         ],

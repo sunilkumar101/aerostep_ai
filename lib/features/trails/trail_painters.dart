@@ -4,9 +4,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../design_system/design_system.dart';
+import 'trail_progress.dart';
 
-/// Offline stand-in for the Inca Trail hero photo: warm dusk sky, layered
-/// Andean ridges, topographic contour lines and a dashed trail path whose
+/// Illustrated trail hero: warm dusk sky, layered ridges, topographic contour lines and a dashed trail path whose
 /// walked portion glows tangerine up to [progress].
 class TopoTrailPainter extends CustomPainter {
   const TopoTrailPainter({required this.progress, this.pulse = 0});
@@ -198,12 +198,10 @@ class TopoTrailPainter extends CustomPainter {
   bool shouldRepaint(TopoTrailPainter old) => old.progress != progress || old.pulse != pulse;
 }
 
-enum ExpeditionScene { fuji, amalfi }
-
-/// Small illustrated thumbnail for an expedition row (replaces remote photos).
-class ExpeditionThumbPainter extends CustomPainter {
-  const ExpeditionThumbPainter(this.scene);
-  final ExpeditionScene scene;
+/// Small illustrated thumbnail for a trail row (replaces remote photos).
+class TrailThumbPainter extends CustomPainter {
+  const TrailThumbPainter(this.scene);
+  final TrailScene scene;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -211,7 +209,7 @@ class ExpeditionThumbPainter extends CustomPainter {
     final h = size.height;
     final rect = Offset.zero & size;
     switch (scene) {
-      case ExpeditionScene.fuji:
+      case TrailScene.fuji:
         canvas.drawRect(
           rect,
           Paint()
@@ -247,7 +245,7 @@ class ExpeditionThumbPainter extends CustomPainter {
         canvas.drawRect(Rect.fromLTWH(w * 0.3, h * 0.52, w * 0.04, h * 0.36), torii);
         canvas.drawRect(Rect.fromLTWH(w * 0.04, h * 0.5, w * 0.36, h * 0.045), torii);
         canvas.drawRect(Rect.fromLTWH(w * 0.08, h * 0.59, w * 0.28, h * 0.03), torii);
-      case ExpeditionScene.amalfi:
+      case TrailScene.amalfi:
         canvas.drawRect(
           rect,
           Paint()
@@ -282,9 +280,59 @@ class ExpeditionThumbPainter extends CustomPainter {
             canvas.drawRect(Rect.fromLTWH(x, y, w * 0.08, h * 0.09), Paint()..color = houses[i++ % houses.length]);
           }
         }
+      case TrailScene.inca:
+        _sky(canvas, size, const [Color(0xFFFFD3AE), Color(0xFFFFF0DF)]);
+        _hill(canvas, size, const [0.55, 0.3, 0.5, 0.16, 0.48], const Color(0xFF7C8F63));
+        _hill(canvas, size, const [0.62, 0.6, 0.5, 0.58, 0.54], const Color(0xFF5B7345));
+        // Stone terraces.
+        for (var i = 0; i < 4; i++) {
+          final y = h * (0.68 + i * 0.08);
+          canvas.drawRect(Rect.fromLTWH(w * (0.1 + i * 0.04), y, w * 0.7, h * 0.03), Paint()..color = const Color(0xFFC9B79A));
+        }
+      case TrailScene.milford:
+        _sky(canvas, size, const [Color(0xFFB9DDEB), Color(0xFFEAF6FA)]);
+        _hill(canvas, size, const [0.5, 0.14, 0.52, 0.34, 0.2], const Color(0xFF5D7F86));
+        _hill(canvas, size, const [0.3, 0.6, 0.7, 0.62, 0.42], const Color(0xFF2F5E4E));
+        canvas.drawRect(Rect.fromLTWH(0, h * 0.72, w, h * 0.28), Paint()..color = const Color(0xFF3C8DA3));
+      case TrailScene.ocean:
+        _sky(canvas, size, const [Color(0xFFFFE0C4), Color(0xFFD9F1FA)]);
+        canvas.drawRect(Rect.fromLTWH(0, h * 0.5, w, h * 0.5), Paint()..color = const Color(0xFF2FA3C4));
+        // Limestone stacks.
+        final stone = Paint()..color = const Color(0xFFD9A066);
+        for (final (x, top, width) in const [(0.12, 0.4, 0.14), (0.36, 0.3, 0.17), (0.64, 0.44, 0.11)]) {
+          canvas.drawRect(Rect.fromLTWH(w * x, h * top, w * width, h * (0.72 - top)), stone);
+        }
+        canvas.drawRect(Rect.fromLTWH(0, h * 0.84, w, h * 0.16), Paint()..color = const Color(0xFFF3D9AE));
+      case TrailScene.highland:
+        _sky(canvas, size, const [Color(0xFFC7CBDD), Color(0xFFF1E8EA)]);
+        _hill(canvas, size, const [0.56, 0.34, 0.22, 0.4, 0.5], const Color(0xFF77718F));
+        _hill(canvas, size, const [0.5, 0.56, 0.66, 0.52, 0.46], const Color(0xFF8A5A83));
+        canvas.drawRect(Rect.fromLTWH(0, h * 0.76, w, h * 0.24), Paint()..color = const Color(0xFF5E86A3));
     }
   }
 
+  static void _sky(Canvas canvas, Size size, List<Color> colors) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors)
+            .createShader(rect),
+    );
+  }
+
+  /// Ridge through evenly spaced heights (0 = top), filled to the bottom.
+  static void _hill(Canvas canvas, Size size, List<double> tops, Color color) {
+    final path = Path()..moveTo(0, size.height);
+    for (var i = 0; i < tops.length; i++) {
+      path.lineTo(size.width * i / (tops.length - 1), size.height * tops[i]);
+    }
+    path
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
   @override
-  bool shouldRepaint(ExpeditionThumbPainter old) => old.scene != scene;
+  bool shouldRepaint(TrailThumbPainter old) => old.scene != scene;
 }

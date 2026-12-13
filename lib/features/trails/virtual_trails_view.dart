@@ -6,17 +6,19 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/routes.dart';
 import '../../core/state/activity_state.dart';
+import '../../core/state/app_settings.dart';
+import '../../core/state/step_history.dart';
 import '../../design_system/design_system.dart';
 import 'postcards_sheet.dart';
 import 'trail_painters.dart';
+import 'trail_progress.dart';
 
-// Active expedition (Stitch copy).
-const _trailName = 'Inca Trail to Machu Picchu';
-const _doneKm = 28.5;
-const _totalKm = 42.0;
-const _progress = _doneKm / _totalKm; // ≈ 0.68
+final _steps = NumberFormat.decimalPattern('en_US');
+final _day = DateFormat('d MMM');
 
-/// Trails tab body — "Explore World Trails" (Virtual World Adventures).
+String _km(double km) => km.toStringAsFixed(1);
+
+/// Trails tab body: walk real routes with the user's own counted steps.
 class VirtualTrailsView extends ConsumerStatefulWidget {
   const VirtualTrailsView({super.key});
 
@@ -25,14 +27,15 @@ class VirtualTrailsView extends ConsumerStatefulWidget {
 }
 
 class _VirtualTrailsViewState extends ConsumerState<VirtualTrailsView> {
-  static const _filters = <(String, IconData)>[
-    ('Active Trail', Icons.directions_walk),
-    ('Completed', Icons.task_alt),
-    ('Asia & Europe', Icons.public),
-    ('Free Passes', Icons.confirmation_number),
-    ('Scenic Coastal', Icons.waves),
-  ];
-  int _filter = 0;
+  static const _filterIcons = {
+    TrailFilter.all: Icons.public,
+    TrailFilter.started: Icons.directions_walk,
+    TrailFilter.finished: Icons.task_alt,
+    TrailFilter.short: Icons.straighten,
+    TrailFilter.coastal: Icons.waves,
+  };
+  TrailFilter _filter = TrailFilter.all;
+  bool _starting = false;
 
   void _toast(String message, {IconData icon = Icons.check_circle}) {
     ScaffoldMessenger.of(context)
@@ -51,25 +54,45 @@ class _VirtualTrailsViewState extends ConsumerState<VirtualTrailsView> {
       );
   }
 
-  Future<void> _share() async {
-    final steps = ref.read(activityProvider).steps;
-    final today = steps > 0 ? ' Today alone: ${NumberFormat.decimalPattern().format(steps)} steps.' : '';
-    await SharePlus.instance.share(
-      ShareParams(
-        subject: 'My AeroStep AI expedition',
-        text:
-            "I'm ${(_progress * 100).round()}% through the $_trailName on AeroStep AI — "
-            '${_doneKm.toStringAsFixed(1)} / ${_totalKm.toStringAsFixed(1)} km walked, one step at a time.$today '
-            'Zero GPS • 100% pedometer synced. 🏔️ #AeroStepAI',
-      ),
-    );
+  bool get _passActive {
+    final pass = ref.read(trailPassProvider);
+    return pass != null && pass.isAfter(DateTime.now().toUtc());
   }
 
-  void _onExpedition(String name) {
-    if (ref.read(trailPassProvider) != null) {
-      _toast('Expedition started: $name', icon: Icons.flag);
-    } else {
+  /// A trail already under way never needs a new pass.
+  bool _canWalk(Trail t, TrailsState s) => t.free || s.runOf(t.id) != null || _passActive;
+
+  Future<void> _start(Trail trail) async {
+    final before = ref.read(trailsProvider);
+    if (!_canWalk(trail, before)) {
       context.push(AeroRoutes.unlock);
+      return;
+    }
+    if (_starting || before.active?.trailId == trail.id) return;
+    _starting = true;
+    try {
+      await ref.read(trailsProvider.notifier).start(trail.id);
+      if (!mounted) return;
+      final left = before.active == null ? null : trailById(before.active!.trailId);
+      final verb = before.paused.containsKey(trail.id) ? 'Resumed' : 'Started';
+      _toast(
+        left == null
+            ? '$verb: ${trail.name}. Your steps count from now.'
+            : '$verb: ${trail.name}. ${left.name} is paused and keeps its distance.',
+        icon: Icons.flag,
+      );
+    } catch (_) {
+      if (mounted) _toast("Couldn't read your steps. Please try again.", icon: Icons.error_outline);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _share(String text) async {
+    try {
+      await SharePlus.instance.share(ShareParams(subject: 'My AeroStep AI trail', text: text));
+    } catch (_) {
+      if (mounted) _toast("Couldn't open the share sheet", icon: Icons.error_outline);
     }
   }
 
@@ -77,83 +100,102 @@ class _VirtualTrailsViewState extends ConsumerState<VirtualTrailsView> {
   Widget build(BuildContext context) {
     final p = context.aero;
     final pass = ref.watch(trailPassProvider);
+    final trails = ref.watch(trailsProvider);
+    final historyAsync = ref.watch(stepHistoryProvider);
+    final history = historyAsync.value;
+    final strideM = ref.watch(userProfileProvider.select((u) => u.strideLengthM));
+    final todaySteps = ref.watch(activityProvider.select((a) => a.steps));
+    final shareText = trailShareText(state: trails, history: history, strideM: strideM, todaySteps: todaySteps);
+
+    ref.listen(trailsProvider, (before, now) {
+      final run = before?.active;
+      if (run == null || now.active != null || !now.completed.containsKey(run.trailId)) return;
+      _toast('You finished the ${trailById(run.trailId)!.name}!', icon: Icons.emoji_events);
+    });
+
+    int postcards(Trail t) => trails.postcardsOn(t, history, strideM);
+    final shown = kTrails.where((t) => trails.matches(t, _filter)).toList();
 
     return AeroScrollPage(
       children: [
         _Header(palette: p),
-        SizedBox(
-          height: 44,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            itemCount: _filters.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (_, i) => AeroCategoryChip(
-              label: _filters[i].$1,
-              icon: _filters[i].$2,
-              selected: i == _filter,
-              onTap: () => setState(() => _filter = i),
-            ),
-          ),
+        _HeroTrailCard(
+          trails: trails,
+          history: history,
+          failed: historyAsync.hasError && history == null,
+          strideM: strideM,
+          onStart: _start,
+          onWalk: () => context.push(AeroRoutes.liveWalk),
         ),
-        _HeroTrailCard(onResume: () => context.push(AeroRoutes.liveWalk)),
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _PostcardsCard(onTap: () => showPostcardsSheet(context))),
+              Expanded(
+                child: _PostcardsCard(
+                  collected: kTrails.fold(0, (a, t) => a + postcards(t)),
+                  total: kTrails.fold(0, (a, t) => a + t.postcards.length),
+                  onTap: () => showPostcardsSheet(context, unlocked: postcards),
+                ),
+              ),
               const SizedBox(width: 12),
-              Expanded(child: _ShareCard(onShare: _share)),
+              Expanded(child: _ShareCard(onShare: shareText == null ? null : () => _share(shareText))),
             ],
           ),
         ),
         const SizedBox(height: 4),
         AeroSectionTitle(
-          'Upcoming Expeditions',
-          subtitle: pass == null
-              ? 'Step challenges ready to explore next'
-              : 'Trail Pass active • ${_hoursLeft(pass)}h left',
-          trailing: Padding(
-            padding: const EdgeInsets.only(left: 8, bottom: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'View All (18)',
-                  style: AeroText.caption.copyWith(color: p.accentText, fontWeight: FontWeight.w800),
-                ),
-                Icon(Icons.chevron_right, size: 18, color: p.accentText),
-              ],
-            ),
+          'Choose a trail',
+          subtitle: _passActive
+              ? 'Trail Pass active, ${_timeLeft(pass!)} left'
+              : 'The Inca Trail is free. A Trail Pass opens the others.',
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: TrailFilter.values.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, i) {
+              final f = TrailFilter.values[i];
+              return AeroCategoryChip(
+                label: f.label,
+                icon: _filterIcons[f]!,
+                selected: f == _filter,
+                onTap: () => setState(() => _filter = f),
+              );
+            },
           ),
         ),
-        _ExpeditionTile(
-          scene: ExpeditionScene.fuji,
-          km: 14.2,
-          meta: 'JAPAN • ALPINE',
-          tag: 'Level 3',
-          title: 'Mount Fuji 5th Station',
-          subtitle: 'Sunrise Walk • Snow & Torii Gates',
-          unlocked: pass != null,
-          onAction: () => _onExpedition('Mount Fuji 5th Station'),
-        ),
-        _ExpeditionTile(
-          scene: ExpeditionScene.amalfi,
-          km: 8.8,
-          meta: 'ITALY • COASTAL',
-          tag: 'Scenic Breeze',
-          title: 'Amalfi Cliffside Pathway',
-          subtitle: 'Path of the Gods • Lemon groves',
-          unlocked: pass != null,
-          onAction: () => _onExpedition('Amalfi Cliffside Pathway'),
-        ),
-        _Footnote(palette: p),
+        for (final t in shown)
+          _TrailTile(
+            key: ValueKey(t.id),
+            trail: t,
+            state: trails,
+            km: trails.kmOn(t, history, strideM),
+            loading: history == null,
+            unlocked: _canWalk(t, trails),
+            onAction: () => _start(t),
+          ),
+        if (shown.isEmpty)
+          BentoCard(
+            child: Text(
+              _filter == TrailFilter.finished
+                  ? 'No finished trails yet. They appear here with the date you complete them.'
+                  : 'No trail started yet. Pick one under "All trails".',
+              style: AeroText.bodyMd.copyWith(color: p.textMuted),
+            ),
+          ),
+        _HowItWorks(palette: p, strideM: strideM),
       ],
     );
   }
 
-  static int _hoursLeft(DateTime expiryUtc) =>
-      expiryUtc.difference(DateTime.now().toUtc()).inHours.clamp(0, 24).toInt();
+  static String _timeLeft(DateTime expiryUtc) {
+    final left = expiryUtc.difference(DateTime.now().toUtc());
+    return left.inHours >= 1 ? '${left.inHours} h' : '${left.inMinutes.clamp(1, 59)} min';
+  }
 }
 
 class _Header extends StatelessWidget {
@@ -166,36 +208,17 @@ class _Header extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            AeroBadge(
-              'Virtual Expeditions',
-              icon: Icons.public,
-              background: p.isDark ? const Color(0xFF3A2416) : AeroColors.peachFixed,
-              foreground: p.accentText,
-            ),
-            Container(
-              padding: const EdgeInsets.only(left: 2, right: 10),
-              decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(99)),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  PulsingDot(size: 7, color: p.cyan),
-                  const SizedBox(width: 2),
-                  Text('Pedometer Live Sync', style: AeroText.caption.copyWith(color: p.text)),
-                ],
-              ),
-            ),
-          ],
+        AeroBadge(
+          'Virtual trails',
+          icon: Icons.public,
+          background: p.isDark ? const Color(0xFF3A2416) : AeroColors.peachFixed,
+          foreground: p.accentText,
         ),
         const SizedBox(height: 12),
         Text('Explore World Trails', style: AeroText.headlineLgMobile.copyWith(color: p.text)),
         const SizedBox(height: 4),
         Text(
-          'Turn every daily step into real-world geographic mileage.',
+          'Walk famous routes from anywhere. Every step you take moves you along.',
           style: AeroText.bodyMd.copyWith(color: p.textMuted),
         ),
       ],
@@ -204,8 +227,22 @@ class _Header extends StatelessWidget {
 }
 
 class _HeroTrailCard extends StatefulWidget {
-  const _HeroTrailCard({required this.onResume});
-  final VoidCallback onResume;
+  const _HeroTrailCard({
+    required this.trails,
+    required this.history,
+    required this.failed,
+    required this.strideM,
+    required this.onStart,
+    required this.onWalk,
+  });
+  final TrailsState trails;
+
+  /// Null while steps are loading, or when they could not be read ([failed]).
+  final StepHistory? history;
+  final bool failed;
+  final double strideM;
+  final ValueChanged<Trail> onStart;
+  final VoidCallback onWalk;
 
   @override
   State<_HeroTrailCard> createState() => _HeroTrailCardState();
@@ -223,7 +260,9 @@ class _HeroTrailCardState extends State<_HeroTrailCard> with SingleTickerProvide
 
   @override
   Widget build(BuildContext context) {
-    const white = Colors.white;
+    final run = widget.trails.active;
+    final trail = run == null ? null : trailById(run.trailId);
+    final km = trail == null ? 0.0 : widget.trails.kmOn(trail, widget.history, widget.strideM);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -237,175 +276,147 @@ class _HeroTrailCardState extends State<_HeroTrailCard> with SingleTickerProvide
               child: AnimatedBuilder(
                 animation: _pulse,
                 builder: (_, _) => CustomPaint(
-                  painter: TopoTrailPainter(progress: _progress, pulse: _pulse.value),
+                  painter: TopoTrailPainter(progress: trail == null ? 0 : km / trail.km, pulse: _pulse.value),
                 ),
               ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _GlassChip(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const _AvatarStack(initials: ['MR', 'KT', 'LA']),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    '+1,420 hikers now',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AeroText.caption.copyWith(color: white, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          _GlassChip(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.landscape, size: 14, color: white),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    'Elevation: 3,820m',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AeroText.caption.copyWith(color: white),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(color: white, borderRadius: BorderRadius.circular(99)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(color: AeroColors.tangerine, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${(_progress * 100).round()}% COMPLETE',
-                            style: AeroText.labelCaps.copyWith(color: AeroColors.tangerineDeep),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 96),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'HISTORICAL HIGH PASS',
-                        style: AeroText.labelCaps.copyWith(color: AeroColors.peachFixed),
-                      ),
-                      TextSpan(
-                        text: '  •  Andes Range',
-                        style: AeroText.caption.copyWith(color: white),
-                      ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _trailName,
-                  style: AeroText.headlineMd.copyWith(color: white, fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  'Karakoram High Pass segment enabled',
-                  style: AeroText.caption.copyWith(color: white.withValues(alpha: 0.82)),
-                ),
-                const SizedBox(height: 12),
-                const _TrailStatsPanel(),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _GlassChip(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.battery_charging_full, size: 14, color: AeroColors.skyCyan),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  'Zero GPS • 100% Pedometer Synced',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AeroText.labelCaps.copyWith(color: white, fontSize: 10, letterSpacing: 0.3),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Tooltip(
-                      message: 'Resume Inca Trail Trek',
-                      child: Material(
-                        color: Colors.transparent,
-                        shape: const CircleBorder(),
-                        child: Ink(
-                          width: 52,
-                          height: 52,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: AeroColors.tangerineGradient,
-                            boxShadow: [BoxShadow(color: Color(0x66FF7A2F), blurRadius: 16, offset: Offset(0, 6))],
-                          ),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: widget.onResume,
-                            child: const Icon(Icons.arrow_outward, color: white, size: 24),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            child: run == null || trail == null ? _choose() : _walking(run, trail, km),
           ),
         ],
       ),
     );
   }
+
+  Widget _choose() {
+    const white = Colors.white;
+    final inca = kTrails.firstWhere((t) => t.free);
+    final paused = widget.trails.paused.containsKey(inca.id);
+    final finished = widget.trails.completed.containsKey(inca.id);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 130),
+        Text(
+          widget.trails.completed.isEmpty ? 'Choose a trail to start' : 'Choose your next trail',
+          style: AeroText.headlineMd.copyWith(color: white, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'You start at 0 km. From then on, every step the app counts moves you along the route.',
+          style: AeroText.bodyMd.copyWith(color: white.withValues(alpha: 0.9)),
+        ),
+        const SizedBox(height: 16),
+        if (paused || !finished)
+          AeroPillButton(
+            label: paused ? 'Resume the ${inca.name}' : 'Start the ${inca.name}, free',
+            icon: Icons.play_arrow_rounded,
+            expand: true,
+            onPressed: () => widget.onStart(inca),
+          )
+        else
+          Text(
+            'Pick one from the list below.',
+            style: AeroText.bodyMd.copyWith(color: white, fontWeight: FontWeight.w700),
+          ),
+      ],
+    );
+  }
+
+  Widget _walking(TrailRun run, Trail trail, double km) {
+    const white = Colors.white;
+    final history = widget.history;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _GlassChip(icon: Icons.flag, label: 'Started ${_day.format(run.startedAt.toLocal())}'),
+              ),
+            ),
+            if (history != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: white, borderRadius: BorderRadius.circular(99)),
+                child: Text(
+                  '${trailPercent(trail, km)}% DONE',
+                  style: AeroText.labelCaps.copyWith(color: AeroColors.tangerineDeep),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 110),
+        Text(trail.region.toUpperCase(), style: AeroText.labelCaps.copyWith(color: AeroColors.peachFixed)),
+        const SizedBox(height: 4),
+        Text(
+          trail.name,
+          style: AeroText.headlineMd.copyWith(color: white, fontWeight: FontWeight.w800),
+        ),
+        Text(trail.route, style: AeroText.caption.copyWith(color: white.withValues(alpha: 0.85))),
+        const SizedBox(height: 12),
+        if (history == null)
+          Text(
+            widget.failed ? "Couldn't read your steps. Reopen the app to try again." : 'Loading your steps...',
+            style: AeroText.bodyMd.copyWith(color: white),
+          )
+        else
+          _TrailStatsPanel(trail: trail, km: km, steps: run.stepsIn(history)),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _GlassChip(icon: Icons.battery_charging_full, label: 'No GPS needed'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Tooltip(
+              message: 'Start a walk',
+              child: Material(
+                color: Colors.transparent,
+                shape: const CircleBorder(),
+                child: Ink(
+                  width: 52,
+                  height: 52,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: AeroColors.tangerineGradient,
+                    boxShadow: [BoxShadow(color: Color(0x66FF7A2F), blurRadius: 16, offset: Offset(0, 6))],
+                  ),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: widget.onWalk,
+                    child: const Icon(Icons.directions_walk, color: white, size: 24),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _TrailStatsPanel extends StatelessWidget {
-  const _TrailStatsPanel();
+  const _TrailStatsPanel({required this.trail, required this.km, required this.steps});
+  final Trail trail;
+  final double km;
+  final int steps;
 
   @override
   Widget build(BuildContext context) {
     const white = Colors.white;
+    final next = postcardsAt(trail, km);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -427,10 +438,10 @@ class _TrailStatsPanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text(_doneKm.toStringAsFixed(1), style: AeroText.metricLg.copyWith(color: white)),
-                      const SizedBox(width: 4),
+                      Text(_km(km), style: AeroText.metricLg.copyWith(color: white)),
+                      const SizedBox(width: 6),
                       Text(
-                        '/ ${_totalKm.toStringAsFixed(1)} km Done',
+                        'of ${trail.lengthText}',
                         style: AeroText.numeric(13, weight: FontWeight.w600, color: white.withValues(alpha: 0.85)),
                       ),
                     ],
@@ -438,15 +449,11 @@ class _TrailStatsPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    '${(_totalKm - _doneKm).toStringAsFixed(1)} km Left',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AeroText.numeric(13, weight: FontWeight.w700, color: AeroColors.skyCyan),
-                  ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '${_km(trail.km - km)} km left',
+                  style: AeroText.numeric(13, weight: FontWeight.w700, color: AeroColors.skyCyan),
                 ),
               ),
             ],
@@ -460,7 +467,7 @@ class _TrailStatsPanel extends StatelessWidget {
                 children: [
                   Positioned.fill(child: ColoredBox(color: white.withValues(alpha: 0.18))),
                   TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: _progress),
+                    tween: Tween(begin: 0, end: km / trail.km),
                     duration: const Duration(milliseconds: 900),
                     curve: Curves.easeOutCubic,
                     builder: (_, v, _) => FractionallySizedBox(
@@ -469,7 +476,6 @@ class _TrailStatsPanel extends StatelessWidget {
                       child: const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(colors: [AeroColors.tangerine, AeroColors.skyCyan]),
-                          boxShadow: [BoxShadow(color: Color(0x8046CFFE), blurRadius: 8)],
                         ),
                       ),
                     ),
@@ -479,30 +485,18 @@ class _TrailStatsPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.schedule, size: 14, color: white.withValues(alpha: 0.85)),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      'Est. 3 days remaining',
-                      style: AeroText.caption.copyWith(color: white.withValues(alpha: 0.9)),
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                '11,400 STEPS/DAY PACE',
-                style: AeroText.labelCaps.copyWith(color: white.withValues(alpha: 0.85), fontSize: 10),
-              ),
-            ],
+          Text(
+            '${_steps.format(steps)} steps on this trail',
+            style: AeroText.numeric(13, weight: FontWeight.w600, color: white.withValues(alpha: 0.9)),
           ),
+          if (next < trail.postcards.length) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Next postcard at ${_km(trail.postcardKm(next))} km: ${trail.postcards[next]}',
+              style: AeroText.numeric(13, weight: FontWeight.w500, color: white.withValues(alpha: 0.9))
+                  .copyWith(height: 1.3),
+            ),
+          ],
         ],
       ),
     );
@@ -510,63 +504,45 @@ class _TrailStatsPanel extends StatelessWidget {
 }
 
 class _GlassChip extends StatelessWidget {
-  const _GlassChip({required this.child});
-  final Widget child;
+  const _GlassChip({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
     decoration: BoxDecoration(
       color: Colors.black.withValues(alpha: 0.32),
       borderRadius: BorderRadius.circular(99),
       border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
     ),
-    child: child,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: Colors.white),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AeroText.numeric(12, weight: FontWeight.w600, color: Colors.white),
+          ),
+        ),
+      ],
+    ),
   );
 }
 
-class _AvatarStack extends StatelessWidget {
-  const _AvatarStack({required this.initials});
-  final List<String> initials;
-
-  static const _fills = [AeroColors.tangerine, AeroColors.telemetryCyan, Color(0xFF934B13)];
-
-  @override
-  Widget build(BuildContext context) {
-    const d = 20.0;
-    return SizedBox(
-      width: d + (initials.length - 1) * 13,
-      height: d,
-      child: Stack(
-        children: [
-          for (var i = 0; i < initials.length; i++)
-            Positioned(
-              left: i * 13,
-              child: Container(
-                width: d,
-                height: d,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: _fills[i % _fills.length],
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 1.5),
-                ),
-                child: Text(initials[i], style: AeroText.labelCaps.copyWith(fontSize: 7, color: Colors.white)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PostcardsCard extends StatelessWidget {
-  const _PostcardsCard({required this.onTap});
+  const _PostcardsCard({required this.collected, required this.total, required this.onTap});
+  final int collected;
+  final int total;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final white = Colors.white;
+    const white = Colors.white;
     return TangerineCard(
       onTap: onTap,
       padding: const EdgeInsets.all(16),
@@ -581,18 +557,7 @@ class _PostcardsCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  AeroIconTile(icon: Icons.loyalty, background: white.withValues(alpha: 0.22), foreground: white),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: AeroBadge('Milestone', background: white.withValues(alpha: 0.22), foreground: white),
-                    ),
-                  ),
-                ],
-              ),
+              AeroIconTile(icon: Icons.loyalty, background: white.withValues(alpha: 0.22), foreground: white),
               const SizedBox(height: 18),
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -601,20 +566,22 @@ class _PostcardsCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Text('12', style: AeroText.displayHeroMobile.copyWith(color: white)),
-                    const SizedBox(width: 4),
-                    Text('cards', style: AeroText.caption.copyWith(color: white.withValues(alpha: 0.9))),
+                    Text('$collected', style: AeroText.displayHeroMobile.copyWith(color: white)),
+                    const SizedBox(width: 6),
+                    Text('of $total', style: AeroText.numeric(16, color: white)),
                   ],
                 ),
               ),
               Text(
-                'Collectible Postcards',
+                'Postcards',
                 style: AeroText.titleMd.copyWith(color: white, fontWeight: FontWeight.w800, height: 1.15),
               ),
               const SizedBox(height: 6),
               Text(
-                'Machu Picchu Sun Gate stamp earned today! Tap to open.',
-                style: AeroText.caption.copyWith(color: white.withValues(alpha: 0.9)),
+                collected == 0
+                    ? 'Walk a quarter of a trail to collect the first one.'
+                    : 'Collected from the trails you walk.',
+                style: AeroText.bodyMd.copyWith(color: white, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
               const SizedBox(height: 12),
@@ -622,14 +589,14 @@ class _PostcardsCard extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      'VIEW GALLERY',
+                      'Open gallery',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AeroText.labelCaps.copyWith(color: white),
+                      style: AeroText.bodyMd.copyWith(color: white, fontWeight: FontWeight.w800),
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(Icons.arrow_forward, size: 14, color: white),
+                  const Icon(Icons.arrow_forward, size: 16, color: white),
                 ],
               ),
             ],
@@ -642,7 +609,9 @@ class _PostcardsCard extends StatelessWidget {
 
 class _ShareCard extends StatelessWidget {
   const _ShareCard({required this.onShare});
-  final VoidCallback onShare;
+
+  /// Null while there is no real progress to share.
+  final VoidCallback? onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -663,30 +632,21 @@ class _ShareCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              AeroIconTile(icon: Icons.share, background: cyanSoft, foreground: cyanFg),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: AeroBadge('Story Ready', background: cyanSoft, foreground: cyanFg),
-                ),
-              ),
-            ],
-          ),
+          AeroIconTile(icon: Icons.share, background: cyanSoft, foreground: cyanFg),
           const SizedBox(height: 18),
-          Text('1-Tap Share', style: AeroText.titleMd.copyWith(color: p.text)),
+          Text('Share progress', style: AeroText.titleMd.copyWith(color: p.text)),
           const SizedBox(height: 6),
           Text(
-            'Showcase milestone to WhatsApp & IG Story with live stats.',
-            style: AeroText.caption.copyWith(color: p.textMuted),
+            onShare == null
+                ? 'Start a trail first. Then you can send friends how far you are.'
+                : 'Send friends how far you have walked on your trail.',
+            style: AeroText.bodyMd.copyWith(color: p.textMuted),
           ),
           const Spacer(),
           const SizedBox(height: 12),
           AeroPillButton(
-            label: 'Share Card',
-            icon: Icons.auto_awesome,
+            label: 'Share',
+            icon: Icons.ios_share,
             tone: AeroButtonTone.cyan,
             height: 40,
             expand: true,
@@ -698,30 +658,42 @@ class _ShareCard extends StatelessWidget {
   }
 }
 
-class _ExpeditionTile extends StatelessWidget {
-  const _ExpeditionTile({
-    required this.scene,
+class _TrailTile extends StatelessWidget {
+  const _TrailTile({
+    super.key,
+    required this.trail,
+    required this.state,
     required this.km,
-    required this.meta,
-    required this.tag,
-    required this.title,
-    required this.subtitle,
+    required this.loading,
     required this.unlocked,
     required this.onAction,
   });
 
-  final ExpeditionScene scene;
+  final Trail trail;
+  final TrailsState state;
   final double km;
-  final String meta;
-  final String tag;
-  final String title;
-  final String subtitle;
+  final bool loading;
   final bool unlocked;
   final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
+    final active = state.active?.trailId == trail.id;
+    final paused = state.paused.containsKey(trail.id);
+    final finishedOn = state.finishedOn(trail.id);
+
+    final String status;
+    if (active) {
+      status = loading ? 'Walking now' : 'Walking now, ${trailPercent(trail, km)}%';
+    } else if (paused) {
+      status = 'Paused at ${_km(km)} km';
+    } else if (finishedOn != null) {
+      status = 'Finished ${_day.format(finishedOn)}';
+    } else {
+      status = trail.free ? 'Free' : 'Trail Pass';
+    }
+
     return BentoCard(
       padding: const EdgeInsets.all(12),
       radius: 24,
@@ -730,25 +702,9 @@ class _ExpeditionTile extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
             child: SizedBox(
-              width: 76,
-              height: 76,
-              child: Stack(
-                children: [
-                  Positioned.fill(child: CustomPaint(painter: ExpeditionThumbPainter(scene))),
-                  Positioned(
-                    right: 5,
-                    bottom: 5,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AeroColors.charcoal.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text('${km.toStringAsFixed(1)} km', style: AeroText.numeric(10, color: Colors.white)),
-                    ),
-                  ),
-                ],
-              ),
+              width: 84,
+              height: 96,
+              child: CustomPaint(painter: TrailThumbPainter(trail.scene)),
             ),
           ),
           const SizedBox(width: 12),
@@ -756,50 +712,56 @@ class _ExpeditionTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: meta,
-                        style: AeroText.labelCaps.copyWith(color: p.accentText, fontSize: 10),
-                      ),
-                      TextSpan(
-                        text: '  •  $tag',
-                        style: AeroText.caption.copyWith(color: p.textMuted, fontSize: 11),
-                      ),
-                    ],
-                  ),
+                Text(
+                  '${trail.region}, ${trail.lengthText}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: AeroText.numeric(12, color: p.accentText),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  title,
+                  trail.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.bodyLg.copyWith(color: p.text, fontWeight: FontWeight.w700),
                 ),
                 Text(
-                  subtitle,
-                  maxLines: 1,
+                  trail.route,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AeroText.caption.copyWith(color: p.textMuted),
                 ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        status,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AeroText.numeric(12, weight: FontWeight.w600, color: p.text).copyWith(height: 1.25),
+                      ),
+                    ),
+                    if (!active) ...[
+                      const SizedBox(width: 8),
+                      AeroPillButton(
+                        label: !unlocked
+                            ? 'Unlock'
+                            : paused
+                            ? 'Resume'
+                            : finishedOn != null
+                            ? 'Again'
+                            : 'Start',
+                        icon: unlocked ? Icons.play_arrow_rounded : Icons.lock_open,
+                        tone: AeroButtonTone.charcoal,
+                        height: 40,
+                        onPressed: onAction,
+                      ),
+                    ],
+                  ],
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: unlocked
-                ? AeroPillButton(
-                    key: const ValueKey('start'),
-                    label: 'Start',
-                    icon: Icons.play_arrow_rounded,
-                    height: 36,
-                    onPressed: onAction,
-                  )
-                : _UnlockPill(key: const ValueKey('unlock'), onTap: onAction),
           ),
         ],
       ),
@@ -807,41 +769,10 @@ class _ExpeditionTile extends StatelessWidget {
   }
 }
 
-class _UnlockPill extends StatelessWidget {
-  const _UnlockPill({super.key, required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.aero;
-    return Material(
-      color: p.chip,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.lock_open, size: 15, color: p.text),
-              const SizedBox(width: 4),
-              Text(
-                'Unlock',
-                style: AeroText.caption.copyWith(color: p.text, fontWeight: FontWeight.w800, fontSize: 13),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Footnote extends StatelessWidget {
-  const _Footnote({required this.palette});
+class _HowItWorks extends StatelessWidget {
+  const _HowItWorks({required this.palette, required this.strideM});
   final AeroPalette palette;
+  final double strideM;
 
   @override
   Widget build(BuildContext context) {
@@ -857,18 +788,10 @@ class _Footnote extends StatelessWidget {
           const AeroIconTile(icon: Icons.hiking, background: AeroColors.tangerine, foreground: Colors.white),
           const SizedBox(width: 12),
           Expanded(
-            child: Text.rich(
-              TextSpan(
-                style: AeroText.caption.copyWith(color: p.text, fontSize: 13, height: 1.35),
-                children: [
-                  const TextSpan(text: "You're pacing faster than "),
-                  TextSpan(
-                    text: '78%',
-                    style: AeroText.numeric(13, color: p.accentText),
-                  ),
-                  const TextSpan(text: " of Andean hikers today! Keep walking to reach Dead Woman's Pass."),
-                ],
-              ),
+            child: Text(
+              'Distance is your counted steps times your step length (${strideM.toStringAsFixed(2)} m). '
+              'You walk one trail at a time; switching pauses the other.',
+              style: AeroText.numeric(13, weight: FontWeight.w500, color: p.text).copyWith(height: 1.4),
             ),
           ),
         ],

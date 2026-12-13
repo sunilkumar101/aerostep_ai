@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/state/activity_state.dart';
 import '../../design_system/design_system.dart';
 
 /// Shared helpers for the Home tab views (dashboard + activity tracker).
@@ -20,12 +19,6 @@ String fmtCompact(int v) {
 
 /// `74` -> `1h 14m`, `52` -> `52m`.
 String fmtDuration(int minutes) => minutes < 60 ? '${minutes}m' : '${minutes ~/ 60}h ${minutes % 60}m';
-
-extension ActivityDerived on ActivitySnapshot {
-  /// Average walking speed over today's active minutes (km/h).
-  /// Walking only: workout minutes such as cycling must not slow it down.
-  double get avgPaceKmh => steps <= 0 ? 0 : distanceKm / (steps / 100 / 60);
-}
 
 /// Space Grotesk tabular span for numbers embedded in running copy.
 TextSpan numSpan(String text, {double size = 14, FontWeight weight = FontWeight.w700, Color? color}) =>

@@ -62,7 +62,7 @@ Store screenshots: `flutter test --dart-define=AERO_DEMO=true tool/store_assets_
 
 ## Changelog
 
-- **1.0.3 (4)**, in testing: fixes steps lost on cardio machines and while running, adds treadmill / elliptical / cycling workouts with history, stops double counting of watch + phone steps from Health Connect.
+- **1.0.3 (4)**, in testing: fixes steps lost on cardio machines and while running, adds treadmill / elliptical / cycling workouts with history, stops double counting of watch + phone steps from Health Connect. Every number on screen now comes from real steps, workouts or your own entries; readings a phone cannot measure were removed.
 - **1.0.2 (3)**: reset-to-zero, share progress image, editable name, local friends squads, Gemini AI coach, updated privacy policy and Data safety.
 - **1.0.1 (2)**: removed the health foreground service (closed-app steps credited on next open, spread over the gap).
 - **1.0.0 (1)**: first release.

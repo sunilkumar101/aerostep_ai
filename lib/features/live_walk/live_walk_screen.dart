@@ -448,9 +448,10 @@ class _CadenceHud extends StatelessWidget {
   (String, String) get _zone {
     if (paused) return ('PAUSED', 'Session paused — hydrate, breathe, and resume when ready.');
     if (kcal != null) return ('CYCLING', 'Keep your knees in line with your feet and sip water often.');
-    if (cadence < 90) return ('WARM-UP ZONE', 'Ease in — relax your shoulders and find a steady rhythm.');
-    if (cadence < 130) return ('FAT-BURN ZONE', 'Pace steady — lean 2° forward into your stride to protect calves.');
-    return ('CARDIO ZONE', 'Strong tempo — keep strides short and quick, land under your hips.');
+    if (cadence == 0) return ('WAITING', 'Start moving. The first steps show after a few seconds.');
+    if (cadence < 100) return ('EASY PACE', 'Relax your shoulders and find a steady rhythm.');
+    if (cadence < 130) return ('BRISK PACE', 'Nice rhythm. Keep your steps short and your back straight.');
+    return ('VERY FAST', 'Strong tempo. Keep strides short and quick.');
   }
 
   @override

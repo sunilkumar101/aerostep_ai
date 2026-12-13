@@ -1,40 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../design_system/design_system.dart';
+import 'trail_progress.dart';
 
-class _Postcard {
-  const _Postcard(this.name, this.region, this.icon, this.colors, {this.unlockKm, this.isNew = false});
-  final String name;
-  final String region;
-  final IconData icon;
-  final List<Color> colors;
-
-  /// null = collected; otherwise the trail km at which it unlocks.
-  final double? unlockKm;
-  final bool isNew;
-  bool get locked => unlockKm != null;
-}
-
-const _postcards = <_Postcard>[
-  _Postcard('Sun Gate Stamp', 'Machu Picchu', Icons.wb_sunny, [
-    AeroColors.tangerine,
-    AeroColors.tangerineLight,
-  ], isNew: true),
-  _Postcard('Cusco Plaza', 'Peru', Icons.account_balance, [Color(0xFFFFB693), Color(0xFFFFDBCC)]),
-  _Postcard('Ollantaytambo', 'Sacred Valley', Icons.castle, [Color(0xFF934B13), Color(0xFFE48B4F)]),
-  _Postcard('Km 82 Trailhead', 'Piscacucho', Icons.signpost, [AeroColors.telemetryCyan, AeroColors.skyCyan]),
-  _Postcard('Llactapata', 'Inca Ruins', Icons.terrain, [Color(0xFF6E8B4E), Color(0xFFA9C47F)]),
-  _Postcard('Wayllabamba', 'Base Camp', Icons.holiday_village, [Color(0xFF006782), Color(0xFF46CFFE)]),
-  _Postcard('Runkurakay', 'Andes Pass', Icons.filter_hdr, [Color(0xFF5E6C8A), Color(0xFF9AA8C7)]),
-  _Postcard('Sayacmarca', 'Cloud Forest', Icons.forest, [Color(0xFF2E7D5B), Color(0xFF7CC8A1)]),
-  _Postcard("Dead Woman's Pass", '4,215 m', Icons.landscape, [], unlockKm: 31.0),
-  _Postcard('Wiñay Wayna', 'Terraces', Icons.grass, [], unlockKm: 36.5),
-  _Postcard('Citadel at Dawn', 'Machu Picchu', Icons.temple_hindu, [], unlockKm: 40.0),
-  _Postcard('Huayna Picchu', 'Summit', Icons.hiking, [], unlockKm: 42.0),
-];
-
-/// Opens the 12-postcard collectible gallery.
-Future<void> showPostcardsSheet(BuildContext context) {
+/// Opens the postcard gallery. [unlocked] says how many cards of a trail the
+/// user has really reached.
+Future<void> showPostcardsSheet(BuildContext context, {required int Function(Trail) unlocked}) {
   final p = context.aero;
   return showModalBottomSheet<void>(
     context: context,
@@ -42,72 +13,92 @@ Future<void> showPostcardsSheet(BuildContext context) {
     isScrollControlled: true,
     backgroundColor: p.isDark ? AeroColors.espressoCard : Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-    builder: (_) => const _PostcardsSheet(),
+    builder: (_) => _PostcardsSheet({for (final t in kTrails) t: unlocked(t)}),
   );
 }
 
+/// Dark enough for white text.
+List<Color> _cardColors(TrailScene scene) => switch (scene) {
+      TrailScene.inca => const [Color(0xFF3E5230), Color(0xFF5B7345)],
+      TrailScene.fuji => const [Color(0xFF434F6B), Color(0xFF5E6C8A)],
+      TrailScene.amalfi => const [AeroColors.cyanDeep, Color(0xFF1B7C95)],
+      TrailScene.milford => const [Color(0xFF1F4A3C), Color(0xFF2E6E59)],
+      TrailScene.ocean => const [Color(0xFF7A4516), Color(0xFF934B13)],
+      TrailScene.highland => const [Color(0xFF5C3A57), Color(0xFF7A4F74)],
+    };
+
 class _PostcardsSheet extends StatelessWidget {
-  const _PostcardsSheet();
+  const _PostcardsSheet(this.unlocked);
+  final Map<Trail, int> unlocked;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    final collected = _postcards.where((c) => !c.locked).length;
+    final collected = unlocked.values.fold(0, (a, b) => a + b);
+    final total = kTrails.fold(0, (a, t) => a + t.postcards.length);
     final mq = MediaQuery.of(context);
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: mq.size.height * 0.86),
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: ListView(
+          shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(color: p.track, borderRadius: BorderRadius.circular(99)),
-                ),
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(color: p.track, borderRadius: BorderRadius.circular(99)),
               ),
-              const SizedBox(height: 16),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const AeroIconTile(icon: Icons.loyalty),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Postcards', style: AeroText.titleMd.copyWith(color: p.text)),
+                      Text(
+                        'One for each quarter of a trail you walk',
+                        style: AeroText.caption.copyWith(color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text('$collected / $total', style: AeroText.metricSm.copyWith(color: p.accentText)),
+              ],
+            ),
+            for (final MapEntry(key: trail, value: count) in unlocked.entries) ...[
+              const SizedBox(height: 20),
               Row(
                 children: [
-                  const AeroIconTile(icon: Icons.loyalty),
-                  const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Collectible Postcards', style: AeroText.titleMd.copyWith(color: p.text)),
-                        Text('Inca Trail to Machu Picchu', style: AeroText.caption.copyWith(color: p.textMuted)),
-                      ],
+                    child: Text(
+                      trail.name,
+                      style: AeroText.bodyLg.copyWith(color: p.text, fontWeight: FontWeight.w700),
                     ),
                   ),
-                  AeroBadge(
-                    '$collected / ${_postcards.length}',
-                    background: p.isDark ? const Color(0xFF3A2416) : AeroColors.peachFixed,
-                    foreground: p.accentText,
-                  ),
+                  Text('$count / ${trail.postcards.length}', style: AeroText.numeric(14, color: p.textMuted)),
                 ],
               ),
-              const SizedBox(height: 16),
-              Flexible(
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  itemCount: _postcards.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 0.78,
-                  ),
-                  itemBuilder: (_, i) => _PostcardTile(card: _postcards[i]),
+              const SizedBox(height: 8),
+              for (var i = 0; i < trail.postcards.length; i += 2) ...[
+                if (i > 0) const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _PostcardTile(trail: trail, index: i, locked: i >= count)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _PostcardTile(trail: trail, index: i + 1, locked: i + 1 >= count)),
+                  ],
                 ),
-              ),
+              ],
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -115,54 +106,60 @@ class _PostcardsSheet extends StatelessWidget {
 }
 
 class _PostcardTile extends StatelessWidget {
-  const _PostcardTile({required this.card});
-  final _Postcard card;
+  const _PostcardTile({required this.trail, required this.index, required this.locked});
+  final Trail trail;
+  final int index;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    final locked = card.locked;
     final fg = locked ? p.textMuted : Colors.white;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        color: locked ? p.chip : null,
-        gradient: locked
-            ? null
-            : LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: card.colors),
-        border: locked ? Border.all(color: p.cardBorder) : null,
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(locked ? Icons.lock : card.icon, size: 20, color: fg),
-              const Spacer(),
-              if (card.isNew)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
-                  child: Text('NEW', style: AeroText.labelCaps.copyWith(fontSize: 9, color: AeroColors.tangerineDeep)),
+    final name = trail.postcards[index];
+    return Semantics(
+      label: locked ? '$name postcard, locked' : '$name postcard, collected',
+      child: Container(
+        height: 92,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          color: locked ? p.chip : null,
+          gradient: locked
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: _cardColors(trail.scene),
                 ),
-            ],
-          ),
-          const Spacer(),
-          Text(
-            card.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: AeroText.caption.copyWith(color: fg, fontWeight: FontWeight.w800, height: 1.2),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            locked ? 'AT ${card.unlockKm!.toStringAsFixed(1)} KM' : card.region.toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AeroText.labelCaps.copyWith(fontSize: 9, color: fg.withValues(alpha: 0.85)),
-          ),
-        ],
+          border: locked ? Border.all(color: p.cardBorder) : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(locked ? Icons.lock : Icons.landscape, size: 18, color: fg),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    locked ? 'at ${trail.postcardKm(index).toStringAsFixed(1)} km' : 'Collected',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: AeroText.numeric(12, weight: FontWeight.w600, color: fg),
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AeroText.bodyMd.copyWith(color: fg, fontWeight: FontWeight.w800, height: 1.2),
+            ),
+          ],
+        ),
       ),
     );
   }

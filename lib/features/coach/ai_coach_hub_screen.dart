@@ -9,6 +9,7 @@ import '../../app/routes.dart';
 import '../../core/ai/gemini_coach.dart';
 import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
+import '../../core/workout/workout_session.dart';
 import '../../design_system/design_system.dart';
 import 'coach_brain.dart';
 import 'coach_chat.dart';
@@ -17,8 +18,8 @@ import 'weight_loss_hub_view.dart';
 
 enum _CoachTab { weightLoss, gait }
 
-/// AI Coach Hub: "Weight-Loss & Hydration" + "Gait & Audio Drills" with a
-/// shared offline Stride AI conversation bar.
+/// AI Coach Hub: "Weight-Loss & Hydration" + "Cadence & Drills" with a
+/// shared Stride AI conversation bar.
 class AiCoachHubScreen extends ConsumerStatefulWidget {
   const AiCoachHubScreen({super.key});
 
@@ -75,6 +76,7 @@ class _AiCoachHubScreenState extends ConsumerState<AiCoachHubScreen> {
         ref.read(hydrationProvider),
         shields: ref.read(streakShieldProvider),
         weightKg: ref.read(userProfileProvider).weightKg,
+        workouts: ref.read(recentWorkoutsProvider).value ?? const [],
       );
 
   /// Plain-text grounding for Gemini: only today's numbers, no identifiers.
@@ -83,25 +85,32 @@ class _AiCoachHubScreenState extends ConsumerState<AiCoachHubScreen> {
     final h = ref.read(hydrationProvider);
     return 'Steps today: ${a.steps} of goal ${a.goal} (${a.percent}%), steps left: ${a.remaining}\n'
         'Distance: ${a.distanceKm.toStringAsFixed(1)} km, active minutes: ${a.activeMinutes}, active kcal: ${a.kcal}\n'
-        'Cadence now: ${a.cadenceSpm} spm, streak: ${a.streakDays} days, Streak Shields: ${ref.read(streakShieldProvider)}\n'
+        'Cadence now: ${a.cadenceSpm == 0 ? 'not walking' : '${a.cadenceSpm} spm'}, streak: ${a.streakDays} days, Streak Shields: ${ref.read(streakShieldProvider)}\n'
         'This week steps (Mon..Sun): ${a.weeklySteps.join(', ')}\n'
-        'Brisk walking time needed to finish the goal today: about ${minutesForSteps(a.remaining, a.cadenceSpm)} minutes '
+        'Brisk walking time needed to finish the goal today: about ${minutesForSteps(a.remaining, 0)} minutes '
         '(~$kBriskCadenceSpm steps per minute)\n'
-        'Water: ${h.ml} of ${h.goalMl} ml';
+        'Water: ${h.ml} of ${h.goalMl} ml\n'
+        'Not measured by the app, so never state a value: foot strike, foot pressure, pronation, food eaten, '
+        'calorie balance, heart rate, sleep';
   }
+
+  /// New key whenever the disclosure below changes, so everyone is asked again.
+  static const _consentKey = 'ai_consent_v2';
 
   /// One-time disclosure before anything is sent to the online AI.
   Future<bool> _hasAiConsent() async {
     final prefs = ref.read(sharedPrefsProvider);
-    if (prefs.getBool('ai_consent') ?? false) return true;
+    if (prefs.getBool(_consentKey) ?? false) return true;
     if (!mounted) return false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Use online Stride AI?'),
         content: const Text(
-          "To answer, your question and a summary of today's activity (steps, distance, water, streak) "
-          "are sent to Google's Gemini API. No name or account is sent. "
+          "To answer, your question, the recent messages in this chat and an activity summary are sent to "
+          "Google's Gemini API. The summary has today's steps, goal, distance, active minutes, calories, "
+          "cadence and water, your streak and shields, and this week's steps per day. "
+          'No name, weight or account is sent. '
           "Don't include sensitive personal details in your questions. "
           'If you choose Offline, the built-in coach answers on your phone instead.',
         ),
@@ -111,7 +120,7 @@ class _AiCoachHubScreenState extends ConsumerState<AiCoachHubScreen> {
         ],
       ),
     );
-    if (ok == true) await prefs.setBool('ai_consent', true);
+    if (ok == true) await prefs.setBool(_consentKey, true);
     return ok == true;
   }
 
@@ -179,10 +188,10 @@ class _AiCoachHubScreenState extends ConsumerState<AiCoachHubScreen> {
   }
 
   String get _hint {
-    if (_mode == CoachInputMode.voice) return 'Stride Voice ready… type to ask';
+    if (_mode == CoachInputMode.voice) return 'Voice is coming soon. Type to ask';
     return _tab == _CoachTab.weightLoss
         ? 'Ask Stride AI anything about fat loss, rest...'
-        : 'Ask Stride AI: "How\'s my stride angle?"';
+        : 'Ask Stride AI: "Any tips for my form?"';
   }
 
   @override
@@ -212,7 +221,7 @@ class _AiCoachHubScreenState extends ConsumerState<AiCoachHubScreen> {
                       activeTangerine: true,
                       labelOf: (t) => switch (t) {
                         _CoachTab.weightLoss => narrow ? 'Weight-Loss & Water' : 'Weight-Loss & Hydration',
-                        _CoachTab.gait => 'Gait & Audio Drills',
+                        _CoachTab.gait => 'Cadence & Drills',
                       },
                       onChanged: (t) => setState(() => _tab = t),
                     );
@@ -253,6 +262,8 @@ class _AiCoachHubScreenState extends ConsumerState<AiCoachHubScreen> {
                                   height: math.min(280, box.maxHeight * 0.48),
                                   child: CoachChatPanel(
                                     messages: _messages,
+                                    online: GeminiCoach.instance.enabled &&
+                                        (ref.read(sharedPrefsProvider).getBool(_consentKey) ?? false),
                                     typing: pending,
                                     controller: _chatScroll,
                                     onClose: () => setState(() => _chatOpen = false),

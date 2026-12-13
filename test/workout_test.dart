@@ -6,6 +6,7 @@ import 'package:aerostep_ai/core/pedometer/snapshot_builder.dart';
 import 'package:aerostep_ai/core/state/app_settings.dart';
 import 'package:aerostep_ai/core/workout/workout_session.dart';
 import 'package:aerostep_ai/core/workout/workout_type.dart';
+import 'package:aerostep_ai/features/home/activity_tracker_view.dart';
 import 'package:aerostep_ai/features/home/workout_cards.dart';
 import 'package:aerostep_ai/features/live_walk/finish_sheet.dart';
 import 'package:aerostep_ai/features/live_walk/workout_pickers.dart';
@@ -140,6 +141,35 @@ void main() {
       shieldsAvailable: 0,
     );
     expect((snap.steps, snap.kcal, snap.activeMinutes), (0, 210, 30));
+  });
+
+  test('water logged after midnight does not include yesterday', () async {
+    final (c, db) = await setUpApp({'hydration_day': '2020-1-1', 'hydration_ml': 1750});
+    final n = c.read(hydrationProvider.notifier);
+    expect(c.read(hydrationProvider).ml, 0);
+    n.add(250);
+    expect(c.read(hydrationProvider).ml, 250);
+    // Same running app, next day: only the stored day tells them apart.
+    await c.read(sharedPrefsProvider).setString('hydration_day', '2020-1-2');
+    n.add(250);
+    expect(c.read(hydrationProvider).ml, 250);
+    expect(await db.select(db.hydrationLogs).get(), hasLength(2));
+  });
+
+  test('a best hour is named only when it stands out', () {
+    expect(clearPeak(List.filled(24, 0)), isNull);
+    expect(clearPeak([for (var h = 0; h < 24; h++) h < 10 ? 69 : 0]), isNull); // spread overnight
+    expect(clearPeak([for (var h = 0; h < 24; h++) h == 18 ? 2400 : 300]), 2400);
+  });
+
+  test('weight changes calories; silly values are ignored', () async {
+    final (c, _) = await setUpApp();
+    final n = c.read(userProfileProvider.notifier);
+    expect((n.hasWeight, c.read(userProfileProvider).weightKg), (false, 70));
+    n.setWeight(5);
+    expect(n.hasWeight, isFalse);
+    n.setWeight(84);
+    expect((n.hasWeight, c.read(userProfileProvider).weightKg), (true, 84));
   });
 
   test('held steps are counted only when the user says so', () async {

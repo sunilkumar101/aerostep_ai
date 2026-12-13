@@ -141,8 +141,11 @@ class HydrationNotifier extends Notifier<HydrationState> {
   }
 
   void add(int ml) {
-    state = HydrationState(state.ml + ml, state.goalMl);
-    ref.read(sharedPrefsProvider)
+    final p = ref.read(sharedPrefsProvider);
+    // The app may have stayed open past midnight: start the new day at zero.
+    final before = p.getString(_dayKey) == _todayKey() ? state.ml : 0;
+    state = HydrationState(before + ml, state.goalMl);
+    p
       ..setString(_dayKey, _todayKey())
       ..setInt(_key, state.ml);
     // UTC ledger copy (timezone-proof history).

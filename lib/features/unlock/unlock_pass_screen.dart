@@ -111,7 +111,7 @@ class _UnlockPassScreenState extends ConsumerState<UnlockPassScreen> {
                   decoration: const BoxDecoration(color: AeroColors.skyCyan, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 5),
-                Text('Daily Boost Ready', style: AeroText.caption.copyWith(color: p.textMuted)),
+                Text('Free reward ready', style: AeroText.caption.copyWith(color: p.textMuted)),
               ],
             ),
             Column(
@@ -120,7 +120,7 @@ class _UnlockPassScreenState extends ConsumerState<UnlockPassScreen> {
                 Text('Unlock Pass & Upgrades', style: AeroText.headlineLgMobile.copyWith(color: p.text)),
                 const SizedBox(height: 4),
                 Text(
-                  'Choose how you want to fuel your movement journey today.',
+                  'Watch one short video to earn a free reward.',
                   style: AeroText.bodyMd.copyWith(color: p.textMuted),
                 ),
               ],
@@ -458,7 +458,7 @@ class _ProVipSheet extends StatelessWidget {
                         const SizedBox(width: 2),
                         Flexible(
                           child: Text(
-                            'UNLIMITED KINETIC POWER',
+                            'COMING LATER',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AeroText.labelCaps.copyWith(color: Colors.white, fontSize: 10),
@@ -471,7 +471,7 @@ class _ProVipSheet extends StatelessWidget {
                 const SizedBox(width: 8),
                 const Icon(Icons.all_inclusive_rounded, size: 16, color: AeroColors.peachFixed),
                 const SizedBox(width: 4),
-                Text('Lifetime Sync', style: AeroText.caption.copyWith(color: white70)),
+                Text('Not on sale yet', style: AeroText.caption.copyWith(color: white70)),
               ],
             ),
           ),
@@ -503,7 +503,7 @@ class _ProVipSheet extends StatelessWidget {
                             foreground: Colors.white,
                           ),
                           const AeroBadge(
-                            'Best value • 7-day trial',
+                            'Planned',
                             background: Colors.white,
                             foreground: AeroColors.charcoal,
                           ),
@@ -511,12 +511,12 @@ class _ProVipSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Unlimited AI Coach, All World Trails & Cloud Backup',
+                        'What we plan for Pro',
                         style: AeroText.headlineMd.copyWith(color: Colors.white),
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Unlock real-time biomechanics voice telemetry and 3D kinetic maps.',
+                        'Pro cannot be bought yet. Prices and features may change.',
                         style: AeroText.bodyMd.copyWith(color: Colors.white.withValues(alpha: 0.9)),
                       ),
                       const SizedBox(height: 14),
@@ -524,7 +524,7 @@ class _ProVipSheet extends StatelessWidget {
                         selected: annual,
                         title: 'Annual Pass',
                         save: 'SAVE 37%',
-                        subtitle: r'Billed at $14.99/yr ($1.25/mo)',
+                        subtitle: r'Planned price ($1.25/mo)',
                         price: r'$14.99',
                         per: 'PER YEAR',
                         onTap: () => onPlan(_Plan.annual),
@@ -533,17 +533,16 @@ class _ProVipSheet extends StatelessWidget {
                       _PlanRow(
                         selected: !annual,
                         title: 'Monthly Flexibility',
-                        subtitle: 'Cancel anytime, auto-renews',
+                        subtitle: 'Planned price',
                         price: r'$1.99',
                         per: 'PER MO',
                         onTap: () => onPlan(_Plan.monthly),
                       ),
                       const SizedBox(height: 14),
                       for (final f in const [
-                        'Unlimited Stride AI Voice Cadence Coaching',
-                        'All 24+ Global 3D Virtual World Trails (Inca, Fuji, Alps)',
-                        'Automatic Rest-Day Streak Shields & Cloud Sync',
-                        'Zero Advertisements Forever & Gyro Telemetry Core',
+                        'All virtual trails open',
+                        'Extra Streak Shields for rest days',
+                        'No reward videos needed',
                       ])
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
@@ -580,7 +579,7 @@ class _ProVipSheet extends StatelessWidget {
                           SizedBox(width: 6),
                           Expanded(
                             child: _TrailThumb(
-                              label: 'Mt. Fuji 3D',
+                              label: 'Mt. Fuji',
                               icon: Icons.filter_hdr_rounded,
                               colors: [Color(0xFF4A6FA5), Color(0xFFF4B6C2)],
                             ),
@@ -609,7 +608,7 @@ class _ProVipSheet extends StatelessWidget {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    annual ? 'Start 7-Day Free Trial' : r'Unlock Monthly Pass ($1.99)',
+                                    'Coming soon',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AeroText.bodyLg.copyWith(
@@ -627,9 +626,7 @@ class _ProVipSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        annual
-                            ? r'Then $14.99/year. Cancel anytime in 1-tap with Google Play / App Store.'
-                            : r'Renews at $1.99/month until cancelled. Pause anytime.',
+                        'Nothing is charged. Everything in the app today is free.',
                         textAlign: TextAlign.center,
                         style: AeroText.caption.copyWith(color: Colors.white.withValues(alpha: 0.88)),
                       ),

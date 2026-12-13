@@ -174,12 +174,12 @@ class _InfoCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Glanceable kinetic telemetry without waking your phone.',
+                  'See your steps without opening the app.',
                   style: AeroText.bodyLg.copyWith(color: p.text, fontSize: 15, height: 1.35),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '0% battery drain synced directly via on-device pedometer coprocessor.',
+                  'The numbers update whenever AeroStep is open.',
                   style: AeroText.caption.copyWith(color: p.textMuted),
                 ),
               ],
@@ -357,7 +357,7 @@ class _SmallTangerineWidget extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          '+${_group.format(lastHour)} pace',
+                          '+${_group.format(lastHour)} last hour',
                           style: AeroText.numeric(9, weight: FontWeight.w700, color: Colors.white),
                         ),
                       ),
@@ -442,7 +442,7 @@ class _BentoWidgetPreviewState extends ConsumerState<_BentoWidgetPreview> {
                         ),
                         const Spacer(),
                         _FitNum(_group.format(a.steps), color: p.text),
-                        Text('Steps Pace', style: AeroText.caption.copyWith(color: p.textMuted, fontSize: 11)),
+                        Text('Steps', style: AeroText.caption.copyWith(color: p.textMuted, fontSize: 11)),
                         const SizedBox(height: 6),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(99),
@@ -484,7 +484,7 @@ class _BentoWidgetPreviewState extends ConsumerState<_BentoWidgetPreview> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          a.cadenceSpm >= 110 ? 'PEAK ZONE' : 'ACTIVE ZONE',
+                          'TODAY',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AeroText.labelCaps.copyWith(color: AeroColors.onCyanFixed, fontSize: 9),
@@ -672,12 +672,12 @@ class _WatchBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'WRIST HUD COMPANION',
+                        'DESIGN PREVIEW',
                         style: AeroText.labelCaps.copyWith(color: AeroColors.peachFixed, fontSize: 10),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Always-On OLED Cadence',
+                        'Watch face idea',
                         style: AeroText.titleMd.copyWith(color: Colors.white),
                       ),
                     ],
@@ -696,7 +696,7 @@ class _WatchBanner extends StatelessWidget {
                     children: [
                       const Icon(Icons.watch_rounded, size: 14, color: Colors.white),
                       const SizedBox(width: 4),
-                      Text('v3.4 Sync', style: AeroText.numeric(11, weight: FontWeight.w600, color: Colors.white)),
+                      Text('Not available yet', style: AeroText.numeric(11, weight: FontWeight.w600, color: Colors.white)),
                     ],
                   ),
                 ),
@@ -719,7 +719,6 @@ class _WatchDialSection extends ConsumerStatefulWidget {
 class _WatchDialSectionState extends ConsumerState<_WatchDialSection> {
   DateTime _now = DateTime.now();
   Timer? _clock;
-  bool _sync = true;
   bool _cyanFace = false;
 
   @override
@@ -735,21 +734,6 @@ class _WatchDialSectionState extends ConsumerState<_WatchDialSection> {
   void dispose() {
     _clock?.cancel();
     super.dispose();
-  }
-
-  void _toggleSync(bool v) {
-    setState(() => _sync = v);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            v
-                ? 'Companion face sync on — your watch dial mirrors live steps & cadence.'
-                : 'Companion face sync paused. Your phone keeps counting steps.',
-          ),
-        ),
-      );
   }
 
   @override
@@ -778,7 +762,6 @@ class _WatchDialSectionState extends ConsumerState<_WatchDialSection> {
                 now: _now,
                 activity: a,
                 accent: accent,
-                live: _sync,
               ),
             ),
           ),
@@ -797,55 +780,19 @@ class _WatchDialSectionState extends ConsumerState<_WatchDialSection> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Sync Companion Face', style: AeroText.titleMd.copyWith(color: p.text)),
+                        Text('There is no watch app yet', style: AeroText.titleMd.copyWith(color: p.text)),
                         Text(
-                          'Apple Watch Series 6+ & Wear OS 3+',
+                          'This is only a preview of how a watch face could look.',
                           style: AeroText.caption.copyWith(color: p.textMuted),
                         ),
                       ],
                     ),
                   ),
-                  Switch(
-                    value: _sync,
-                    onChanged: _toggleSync,
-                    activeThumbColor: Colors.white,
-                    activeTrackColor: AeroColors.tangerine,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 16,
-                runSpacing: 6,
-                children: [
-                  for (final f in const ['AOD Battery Guard', 'Real-Time Haptic Cadence'])
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.check_circle_outline_rounded, size: 16, color: p.cyan),
-                        const SizedBox(width: 6),
-                        Flexible(child: Text(f, style: AeroText.caption.copyWith(color: p.text))),
-                      ],
-                    ),
                 ],
               ),
               const SizedBox(height: 14),
               Row(
                 children: [
-                  Expanded(
-                    child: AeroPillButton(
-                      label: 'Install Watch Face',
-                      icon: Icons.download_rounded,
-                      height: 46,
-                      expand: true,
-                      onPressed: () => ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(content: Text('The watch companion app is coming in a future update.')),
-                        ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   Material(
                     color: p.chip,
                     shape: const StadiumBorder(),
@@ -884,20 +831,17 @@ class _OledDial extends StatelessWidget {
     required this.now,
     required this.activity,
     required this.accent,
-    required this.live,
   });
 
   final double size;
   final DateTime now;
   final ActivitySnapshot activity;
   final Color accent;
-  final bool live;
 
   String get _zone {
     final spm = activity.cadenceSpm;
     if (spm == 0) return 'IDLE';
-    if (spm >= 130) return 'POWER';
-    if (spm >= 110) return 'FAT-BURN';
+    if (spm >= 130) return 'VERY FAST';
     if (spm >= 100) return 'BRISK';
     return 'EASY';
   }
@@ -1032,7 +976,7 @@ class _OledDial extends StatelessWidget {
                         Icon(Icons.bolt_rounded, size: 11, color: accent),
                         const SizedBox(width: 2),
                         Text(
-                          live ? 'AOD • GYRO LIVE (0% GPS)' : 'AOD • SYNC PAUSED',
+                          'PREVIEW',
                           style: AeroText.labelCaps.copyWith(color: white60, fontSize: 8),
                         ),
                       ],

@@ -112,8 +112,8 @@ class _RouteMapCardState extends State<RouteMapCard> with SingleTickerProviderSt
             right: 12,
             child: _MapChip(
               background: chipBg,
-              leading: Icon(Icons.directions_walk_rounded, size: 14, color: p.accentText),
-              label: 'CADENCE PEAK 94%',
+              leading: Icon(Icons.brush_outlined, size: 14, color: p.accentText),
+              label: 'DRAWING, NOT A REAL MAP',
               color: p.text,
             ),
           ),

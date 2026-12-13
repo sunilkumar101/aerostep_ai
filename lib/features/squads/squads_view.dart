@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,11 +9,10 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
 import '../../design_system/design_system.dart';
+import 'bingo_section.dart';
 import 'friend_sheet.dart';
 import 'friends_provider.dart';
 import 'squad_data.dart';
-
-const _bingoLineBonus = 300;
 
 /// Squad weekly goal scales with the number of members (you + friends).
 const _goalPerMember = 70000;
@@ -33,7 +31,7 @@ class _Entry {
   bool get isYou => friend == null;
 }
 
-/// Squads tab body — local friends standings + Kinetic Step Bingo.
+/// Squads tab body: local friends standings and the weekly step bingo card.
 class SquadsView extends ConsumerStatefulWidget {
   const SquadsView({super.key});
 
@@ -55,19 +53,8 @@ class _SquadsViewState extends ConsumerState<SquadsView> {
 
   int _tab = 0;
 
-  // Bingo state.
-  late final List<bool> _done = [for (final t in bingoTiles) t.done];
-  final Set<String> _claimed = {};
-  int _points = 0;
-  int _popIndex = -1;
-  int _popTick = 0;
-  int _burstTick = 0;
-  List<int> _winTiles = const [];
-  Timer? _winTimer;
-
   @override
   void dispose() {
-    _winTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -167,54 +154,6 @@ class _SquadsViewState extends ConsumerState<SquadsView> {
     }
   }
 
-  List<(String, List<int>)> get _completedLines => bingoLines.where((l) => l.$2.every((i) => _done[i])).toList();
-
-  void _onBingoTap(int i) {
-    final tile = bingoTiles[i];
-    if (tile.locked) {
-      HapticFeedback.selectionClick();
-      _toast('${tile.label} unlocks on Sunday', icon: Icons.lock);
-      return;
-    }
-    final before = _completedLines.map((l) => l.$1).toSet();
-    setState(() {
-      _done[i] = !_done[i];
-      _popIndex = i;
-      _popTick++;
-    });
-    if (!_done[i]) {
-      HapticFeedback.selectionClick();
-      return;
-    }
-    final fresh = _completedLines.where((l) => !before.contains(l.$1)).toList();
-    if (fresh.isEmpty) {
-      HapticFeedback.mediumImpact();
-      return;
-    }
-    HapticFeedback.heavyImpact();
-    _winTimer?.cancel();
-    setState(() {
-      _burstTick++;
-      _winTiles = {for (final l in fresh) ...l.$2}.toList();
-    });
-    _winTimer = Timer(const Duration(milliseconds: 1800), () {
-      if (mounted) setState(() => _winTiles = const []);
-    });
-    final names = fresh.map((l) => l.$1).join(' + ');
-    _toast('BINGO! $names complete • +${_bingoLineBonus * fresh.length} pts to claim', icon: Icons.emoji_events);
-  }
-
-  void _claimBonus(List<String> lines) {
-    if (lines.isEmpty) return;
-    final pts = _bingoLineBonus * lines.length;
-    setState(() {
-      _claimed.addAll(lines);
-      _points += pts;
-    });
-    HapticFeedback.mediumImpact();
-    _toast('+$pts AeroPoints added • Squad Multiplier boosted', icon: Icons.auto_awesome);
-  }
-
   // ------------------------------------------------------------------ build
 
   @override
@@ -263,125 +202,7 @@ class _SquadsViewState extends ConsumerState<SquadsView> {
           child: _Standings(ranked: ranked, onAdd: _addFriend, onInvite: _invite, onEdit: _editFriend),
         ),
         const SizedBox(height: 4),
-        KeyedSubtree(key: _bingoKey, child: _bingoSection(p)),
-      ],
-    );
-  }
-
-  Widget _bingoSection(AeroPalette p) {
-    final doneCount = _done.where((d) => d).length;
-    final completed = _completedLines;
-    final unclaimed = completed.map((l) => l.$1).where((n) => !_claimed.contains(n)).toList();
-    final String capsule;
-    if (unclaimed.length == 1) {
-      capsule = '${unclaimed.first} Completed (+$_bingoLineBonus pts)';
-    } else if (unclaimed.length > 1) {
-      capsule = '${unclaimed.length} Lines Completed (+${_bingoLineBonus * unclaimed.length} pts)';
-    } else if (_points > 0) {
-      capsule = 'Bonus claimed • ${_fmt.format(_points)} AeroPoints';
-    } else {
-      capsule = 'Complete any line for +$_bingoLineBonus pts';
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.auto_awesome, size: 20, color: p.accent),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text('Kinetic Step Bingo', style: AeroText.headlineMd.copyWith(color: p.text)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Complete 3 in a row for 500 AeroPoints & Squad Multiplier',
-                    style: AeroText.caption.copyWith(color: p.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              child: AeroBadge(
-                '$doneCount / 9 Done',
-                key: ValueKey(doneCount),
-                caps: false,
-                background: p.isDark ? AeroColors.cyanDeep.withValues(alpha: 0.5) : AeroColors.cyanFixed,
-                foreground: p.isDark ? AeroColors.cyanFixed : AeroColors.cyanDeep,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            GridView.builder(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: bingoTiles.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 0.92,
-              ),
-              itemBuilder: (_, i) => TweenAnimationBuilder<double>(
-                key: ValueKey(i == _popIndex ? 'pop$i-$_popTick' : 'tile$i'),
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOut,
-                builder: (_, t, child) => Transform.scale(scale: 1 + 0.08 * math.sin(math.pi * t), child: child),
-                child: _BingoTileView(
-                  tile: bingoTiles[i],
-                  done: _done[i],
-                  winning: _winTiles.contains(i),
-                  onTap: () => _onBingoTap(i),
-                ),
-              ),
-            ),
-            if (_burstTick > 0) Positioned.fill(child: _BingoBurst(key: ValueKey(_burstTick))),
-          ],
-        ),
-        const SizedBox(height: 12),
-        BentoCard(
-          radius: 22,
-          padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-          child: Row(
-            children: [
-              Icon(Icons.emoji_events, size: 20, color: p.accent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  capsule,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AeroText.caption.copyWith(color: p.text, fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-              ),
-              TextButton(
-                onPressed: unclaimed.isEmpty ? null : () => _claimBonus(unclaimed),
-                style: TextButton.styleFrom(foregroundColor: p.accentText, shape: const StadiumBorder()),
-                child: Text(
-                  'CLAIM BONUS',
-                  style: AeroText.labelCaps.copyWith(color: unclaimed.isEmpty ? p.textMuted : p.accentText),
-                ),
-              ),
-            ],
-          ),
-        ),
+        KeyedSubtree(key: _bingoKey, child: const BingoSection()),
       ],
     );
   }
@@ -988,226 +809,4 @@ class _RankChip extends StatelessWidget {
             ),
     );
   }
-}
-
-class _BingoTileView extends StatelessWidget {
-  const _BingoTileView({required this.tile, required this.done, required this.winning, required this.onTap});
-  final BingoTile tile;
-  final bool done;
-  final bool winning;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.aero;
-    final locked = tile.locked;
-
-    final Color fg;
-    Color? color;
-    Gradient? gradient;
-    if (done) {
-      switch (tile.style) {
-        case BingoStyle.tangerine:
-          color = AeroColors.tangerine;
-          fg = Colors.white;
-        case BingoStyle.cyan:
-          color = AeroColors.skyCyan;
-          fg = AeroColors.onCyanFixed;
-        case BingoStyle.hero:
-          gradient = const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [AeroColors.tangerine, Color(0xFFB08C78), AeroColors.telemetryCyan],
-          );
-          fg = Colors.white;
-      }
-    } else if (locked) {
-      color = p.chip;
-      fg = p.textMuted;
-    } else {
-      color = p.card;
-      fg = p.text;
-    }
-
-    final br = BorderRadius.circular(22);
-    return Semantics(
-      button: true,
-      label:
-          '${tile.label}, ${done
-              ? 'completed'
-              : locked
-              ? 'locked'
-              : 'in progress'}',
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 320),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          color: gradient == null ? color : null,
-          gradient: gradient,
-          borderRadius: br,
-          border: Border.all(
-            color: winning ? Colors.white : (done ? Colors.transparent : p.cardBorder),
-            width: winning ? 2.5 : 1,
-          ),
-          boxShadow: winning
-              ? const [BoxShadow(color: Color(0x99FF7A2F), blurRadius: 18, spreadRadius: 1)]
-              : (done
-                    ? const [BoxShadow(color: Color(0x26FF7A2F), blurRadius: 12, offset: Offset(0, 6))]
-                    : p.cardShadow),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: br,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(tile.icon, size: 18, color: done || locked ? fg : p.accentText),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 260),
-                            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                            child: done
-                                ? Container(
-                                    key: const ValueKey('check'),
-                                    width: 20,
-                                    height: 20,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.9),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.check,
-                                      size: 14,
-                                      color: tile.style == BingoStyle.cyan ? AeroColors.cyanDeep : AeroColors.tangerine,
-                                    ),
-                                  )
-                                : Text(
-                                    locked ? tile.lockedLabel : tile.progressLabel,
-                                    key: const ValueKey('label'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AeroText.numeric(11, color: locked ? fg : p.accentText),
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  Text(
-                    tile.label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AeroText.caption.copyWith(color: fg, fontWeight: FontWeight.w800, fontSize: 13, height: 1.2),
-                  ),
-                  const SizedBox(height: 4),
-                  if (done)
-                    Text(
-                      tile.doneNote.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AeroText.labelCaps.copyWith(color: fg.withValues(alpha: 0.85), fontSize: 8.5),
-                    )
-                  else if (locked)
-                    Text('UPCOMING', style: AeroText.labelCaps.copyWith(color: fg, fontSize: 8.5))
-                  else
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: tile.progress,
-                        minHeight: 5,
-                        backgroundColor: p.track,
-                        color: tile.style == BingoStyle.cyan ? AeroColors.skyCyan : AeroColors.tangerine,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One-shot "BINGO!" celebration drawn over the grid.
-class _BingoBurst extends StatelessWidget {
-  const _BingoBurst({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 1600),
-        builder: (_, t, _) {
-          if (t >= 1) return const SizedBox.shrink();
-          final opacity = t < 0.12 ? t / 0.12 : (t > 0.75 ? (1 - t) / 0.25 : 1.0);
-          final scale = Curves.elasticOut.transform((t * 1.8).clamp(0.0, 1.0));
-          return Opacity(
-            opacity: opacity.clamp(0.0, 1.0),
-            child: CustomPaint(
-              painter: _ConfettiPainter(t),
-              child: Center(
-                child: Transform.scale(
-                  scale: 0.4 + 0.6 * scale,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: AeroColors.charcoal,
-                      borderRadius: BorderRadius.circular(99),
-                      boxShadow: const [BoxShadow(color: Color(0x80FF7A2F), blurRadius: 28)],
-                    ),
-                    child: ShaderMask(
-                      shaderCallback: (r) => const LinearGradient(
-                        colors: [AeroColors.tangerine, AeroColors.peachFixed, AeroColors.skyCyan],
-                      ).createShader(r),
-                      child: Text('BINGO!', style: AeroText.numeric(36, color: Colors.white)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _ConfettiPainter extends CustomPainter {
-  const _ConfettiPainter(this.t);
-  final double t;
-
-  static const _colors = [AeroColors.tangerine, AeroColors.skyCyan, AeroColors.peachFixed, Colors.white];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final maxR = size.shortestSide * 0.62;
-    final eased = Curves.easeOutCubic.transform(t);
-    for (var i = 0; i < 24; i++) {
-      final a = i / 24 * math.pi * 2 + (i.isEven ? 0.12 : -0.08);
-      final r = maxR * eased * (0.6 + 0.4 * ((i * 37) % 10) / 10);
-      final pos = c + Offset(math.cos(a) * r, math.sin(a) * r + 40 * t * t);
-      final paint = Paint()..color = _colors[i % _colors.length];
-      canvas.save();
-      canvas.translate(pos.dx, pos.dy);
-      canvas.rotate(a + t * 6);
-      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-4, -2, 8, 4), const Radius.circular(2)), paint);
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ConfettiPainter old) => old.t != t;
 }

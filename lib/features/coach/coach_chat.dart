@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/ai/gemini_coach.dart';
 import '../../design_system/design_system.dart';
 
 enum CoachInputMode { voice, chat }
@@ -16,12 +15,16 @@ class CoachChatPanel extends StatelessWidget {
   const CoachChatPanel({
     super.key,
     required this.messages,
+    required this.online,
     required this.typing,
     required this.controller,
     required this.onClose,
   });
 
   final List<CoachMessage> messages;
+
+  /// True when questions really go to Gemini (key present and user agreed).
+  final bool online;
   final bool typing;
   final ScrollController controller;
   final VoidCallback onClose;
@@ -47,7 +50,7 @@ class CoachChatPanel extends StatelessWidget {
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    GeminiCoach.instance.enabled ? 'STRIDE AI • POWERED BY GEMINI' : 'STRIDE AI • OFFLINE COACH',
+                    online ? 'STRIDE AI • POWERED BY GEMINI' : 'STRIDE AI • OFFLINE COACH',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AeroText.labelCaps.copyWith(color: p.textMuted),

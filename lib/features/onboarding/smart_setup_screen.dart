@@ -379,10 +379,10 @@ class _MetabolismPill extends StatelessWidget {
   final double strideM;
 
   static String _profileFor(int goal) => switch (goal) {
-    < 7000 => 'Light Activity',
-    < 10000 => 'Steady Metabolism',
-    < 13000 => 'Active Metabolism',
-    _ => 'Athletic Endurance',
+    < 7000 => 'light activity',
+    < 10000 => 'a steady routine',
+    < 13000 => 'an active day',
+    _ => 'very active people',
   };
 
   @override
@@ -596,7 +596,7 @@ class _ProtectionSheet extends StatelessWidget {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'HARDWARE SYNC & ACCURACY',
+                            'BATTERY SETTINGS',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AeroText.labelCaps.copyWith(color: AeroColors.cyanFixed, letterSpacing: 1.2),
@@ -612,7 +612,7 @@ class _ProtectionSheet extends StatelessWidget {
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      'Zero-Kill AI',
+                      'One time',
                       style: AeroText.caption.copyWith(color: AeroColors.cyanFixed, fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -622,8 +622,8 @@ class _ProtectionSheet extends StatelessWidget {
               Text('1-Tap OEM Battery Protection', style: AeroText.headlineMd.copyWith(color: Colors.white)),
               const SizedBox(height: 6),
               Text(
-                'Xiaomi, Samsung & Realme verified. Whitelist background pedometer sensor to prevent '
-                'aggressive Android memory killing.',
+                'Some phones close apps to save battery. Pick your brand and AeroStep opens the right '
+                'setting for you.',
                 style: AeroText.bodyMd.copyWith(color: _sheetMuted.withValues(alpha: 0.8), height: 1.55),
               ),
               const SizedBox(height: 16),
@@ -683,9 +683,9 @@ class _OemOption {
 }
 
 const _oems = [
-  _OemOption(kOemSamsung, 'Samsung', 'OneUI Ready', Icons.smartphone_rounded),
-  _OemOption(kOemXiaomi, 'Xiaomi', 'AutoStart OK', Icons.sensors_rounded),
-  _OemOption(kOemRealmePixel, 'Realme/Pixel', 'Unrestricted', Icons.memory_rounded),
+  _OemOption(kOemSamsung, 'Samsung', 'Open settings', Icons.smartphone_rounded),
+  _OemOption(kOemXiaomi, 'Xiaomi', 'Open settings', Icons.sensors_rounded),
+  _OemOption(kOemRealmePixel, 'Realme/Pixel', 'Open settings', Icons.memory_rounded),
 ];
 
 class _OemCard extends StatelessWidget {

@@ -141,5 +141,12 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] Removed invented readings: "L 50.1 / R 49.9", "Balance 49.8% L", "+12%", "GPS ASSIST", "Voice Coach Active"
 - [x] 65 tests pass, analyze clean. Oppo CPH1937: upgrade from 1.0.2 kept data, treadmill/cycling start, kill + restore
 - [ ] Real machine test by the user (treadmill / elliptical / bike) before release
-- [ ] Still fixed text in the UI, not measured: heart rate 134 bpm, elevation 142 m, VO2 48.2, 94% readiness, 72/28 foot pressure and "last gait scan" in the coach
+- [x] Every invented reading removed, at the owner's request (heart rate, elevation, VO2, readiness, foot pressure, pronation, balance, gait scan, recovery story, change badges, month/year charts, 68% trail, hikers now, pre-ticked bingo, AeroPoints, deficit, watch sync). This departs from the Stitch copy in CLAUDE.md on purpose
+- [x] Real sources instead: `lib/core/state/step_history.dart` (400 days). Trails start at 0 km and save progress; bingo ticks itself from steps and workouts; trends use real months
+- [x] `test/honest_data_test.dart` fails the suite if such a reading comes back
+- [x] Weight can be entered (header > profile); calories assumed 70 kg for everyone before
+- [x] AI consent lists everything that is sent and is asked again; privacy policy matches. Water no longer carries over past midnight
+- [x] Pro card says it is planned and cannot be bought
+- [x] 125 tests pass; every tab checked on Oppo CPH1937
+- [ ] Before release: re-render store screenshots and check the listing text against the new screens
 - [x] Competitor research: `reports/Pedometer app competitor gaps.md` (local only, git-ignored)

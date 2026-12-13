@@ -62,7 +62,7 @@ class _Header extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      'KINETIC OS • V2.4',
+                      'AEROSTEP',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AeroText.labelCaps.copyWith(fontSize: 10, color: p.textMuted, letterSpacing: 1),
@@ -82,7 +82,7 @@ class _Header extends StatelessWidget {
                 label: name.isEmpty ? 'Add your name' : 'Edit name, $name',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => showEditNameDialog(context),
+                  onTap: () => showEditProfileDialog(context),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -215,30 +215,82 @@ String _initials(String name) {
   return (first + last).toUpperCase();
 }
 
-/// Lets the user set the name shown in the header (stored on-device only).
-Future<void> showEditNameDialog(BuildContext context) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  final controller = TextEditingController(text: container.read(userProfileProvider).name);
-  final saved = await showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Your name'),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        maxLength: 30,
-        textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(hintText: 'e.g. Ayesha'),
-        onSubmitted: (v) => Navigator.of(ctx).pop(v),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.of(ctx).pop(controller.text), child: const Text('Save')),
-      ],
-    ),
+/// Name (shown in the header) and body weight (used for calories). Both stay
+/// on this phone.
+Future<void> showEditProfileDialog(BuildContext context) =>
+    showDialog<void>(context: context, builder: (_) => const _ProfileDialog());
+
+class _ProfileDialog extends ConsumerStatefulWidget {
+  const _ProfileDialog();
+
+  @override
+  ConsumerState<_ProfileDialog> createState() => _ProfileDialogState();
+}
+
+class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
+  late final UserProfileNotifier _notifier = ref.read(userProfileProvider.notifier);
+  late final _name = TextEditingController(text: ref.read(userProfileProvider).name);
+  late final _weight = TextEditingController(
+    text: _notifier.hasWeight ? ref.read(userProfileProvider).weightKg.toStringAsFixed(0) : '',
   );
-  controller.dispose();
-  if (saved != null) container.read(userProfileProvider.notifier).setName(saved);
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _weight.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final raw = _weight.text.trim().replaceAll(',', '.');
+    final kg = double.tryParse(raw);
+    if (raw.isNotEmpty && (kg == null || kg < 25 || kg > 300)) {
+      setState(() => _error = 'Enter a weight from 25 to 300 kg');
+      return;
+    }
+    _notifier.setName(_name.text);
+    if (kg != null) {
+      _notifier.setWeight(kg);
+      ref.read(pedometerControllerProvider).refresh();
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Your profile'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _name,
+                autofocus: true,
+                maxLength: 30,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Name', hintText: 'e.g. Ayesha'),
+              ),
+              TextField(
+                controller: _weight,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Weight (kg)',
+                  helperText: 'For correct calories. 70 kg is used until you set it.',
+                  helperMaxLines: 2,
+                  errorText: _error,
+                ),
+                onSubmitted: (_) => _save(),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          FilledButton(onPressed: _save, child: const Text('Save')),
+        ],
+      );
 }
 
 class _BellButton extends StatelessWidget {
@@ -247,38 +299,15 @@ class _BellButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.aero;
-    return SizedBox(
-      width: 44,
-      height: 44,
-      child: Stack(
-        children: [
-          _Shadowed(
-            child: AeroCircleButton(
-              icon: Icons.notifications_none_rounded,
-              size: 44,
-              tooltip: 'Notifications',
-              foreground: p.text,
-              onPressed: () => ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(_snack("You're all caught up — Stride AI will nudge you here.")),
-            ),
-          ),
-          Positioned(
-            top: 9,
-            right: 10,
-            child: IgnorePointer(
-              child: Container(
-                width: 9,
-                height: 9,
-                decoration: BoxDecoration(
-                  color: AeroColors.tangerine,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: p.isDark ? AeroColors.espressoCard : Colors.white, width: 1.5),
-                ),
-              ),
-            ),
-          ),
-        ],
+    return _Shadowed(
+      child: AeroCircleButton(
+        icon: Icons.notifications_none_rounded,
+        size: 44,
+        tooltip: 'Notifications',
+        foreground: p.text,
+        onPressed: () => ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(_snack('No notifications. Reminders are not available yet.')),
       ),
     );
   }
@@ -564,7 +593,7 @@ class _StepHeroCard extends ConsumerWidget {
                       tint: Colors.white.withValues(alpha: 0.25),
                       leading: const Icon(Icons.battery_saver_rounded, size: 14, color: Colors.white),
                       child: Text(
-                        'Zero Drain • Anti-Shake',
+                        'No GPS • Anti-Shake',
                         style: AeroText.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -931,19 +960,19 @@ class _CoachCallout extends StatelessWidget {
       message = [
         const TextSpan(text: 'Ready when you are! '),
         TextSpan(text: '${fmtInt(a.goal)} steps', style: strong),
-        const TextSpan(text: " stand between you and today's gold streak."),
+        const TextSpan(text: ' is your goal today.'),
       ];
     } else if (a.remaining > 0) {
       message = [
-        const TextSpan(text: 'Your cadence is optimal for fat oxidation! Just '),
+        const TextSpan(text: 'Only '),
         TextSpan(text: '${fmtInt(a.remaining)} steps', style: strong),
-        const TextSpan(text: ' remaining to lock in your daily gold streak.'),
+        const TextSpan(text: ' left to reach your goal today.'),
       ];
     } else {
       message = [
-        const TextSpan(text: 'Gold streak locked in with '),
+        const TextSpan(text: 'Goal reached with '),
         TextSpan(text: '${fmtInt(a.steps)} steps', style: strong),
-        const TextSpan(text: '! A gentle cooldown stroll now boosts recovery.'),
+        const TextSpan(text: '! Well done.'),
       ];
     }
     return Container(
