@@ -158,3 +158,9 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] 1.0.2 approved by Google and available to testers
 - [x] 1.0.3 (versionCode 4), full description, 8 screenshots and feature graphic submitted from Publishing overview on 2026-12-13 (4 changes), at the owner's request, before the machine test
 - [ ] Production access: 12 testers opted in, 10 of 14 continuous days done as shown in Play Console on 2026-12-13; then "Apply for production" (Dashboard)
+
+## v1.0.4 widget fix (2026-12-17)
+- [x] Home-screen widgets showed "An error occurred when loading widget" (reported by a tester). Cause: plain `<View>` spacers, which RemoteViews cannot inflate (`InflateException ... Error inflating class android.view.View` in logcat). Replaced with `FrameLayout`
+- [x] `test/widget_layout_test.dart` fails if a widget layout uses a view RemoteViews cannot show (fails on the old layout, passes now)
+- [x] Oppo CPH1937: error reproduced on 1.0.3; on 1.0.4 the 4x2 Bento widget shows steps, kcal, water and +250ml works; 2x2 widget shows steps and %. Test widgets removed afterwards
+- [x] analyze clean, 142 tests pass; signed `app-release.aab` versionCode 5 / 1.0.4
