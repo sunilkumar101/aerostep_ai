@@ -164,3 +164,6 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] `test/widget_layout_test.dart` fails if a widget layout uses a view RemoteViews cannot show (fails on the old layout, passes now)
 - [x] Oppo CPH1937: error reproduced on 1.0.3; on 1.0.4 the 4x2 Bento widget shows steps, kcal, water and +250ml works; 2x2 widget shows steps and %. Test widgets removed afterwards
 - [x] analyze clean, 142 tests pass; signed `app-release.aab` versionCode 5 / 1.0.4
+- [x] 1.0.3 approved and available to testers since 2026-12-13
+- [x] 1.0.4 (versionCode 5) sent for review in Closed testing on 2026-12-17
+- [ ] Production access: closed-test conditions met (12 testers, 14 days), but "Apply for production" is owner-only. Owner is the Chanchal Raj account; skkhatri2024@gmail.com (the account used here) cannot apply
