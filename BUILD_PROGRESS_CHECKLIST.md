@@ -180,3 +180,10 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] Play services without its Body sensors permission no longer posts "Google Play services error"; a card on Home explains it and opens the setting
 - [x] Fixed: crash when the app was opened within seconds of an update (WebView data folder still held by the old process), `WebViewDirGuard`
 - [x] Phone test (Oppo CPH1937, Android 11): 4x2 widget went 214 to 339 with the app closed, app and widget both showed 352 after a phone restart, water button works
+
+## v1.0.6 ad privacy choices (2026-12-30)
+- [x] Settings has "Ad privacy choices" where the law requires it (Europe, UK, Switzerland); nobody else sees it
+- [x] The consent form opens when the user taps "Watch Video", no longer on launch over the welcome pages
+- [x] The Europe message is published in AdMob ("AeroStep EU consent")
+- [x] `test/ad_consent_test.dart`
+- [x] Phone test (Oppo CPH1937, Android 11), Europe and normal region: no form on launch, no ad before the answer, refusing still works, choice changed from Settings

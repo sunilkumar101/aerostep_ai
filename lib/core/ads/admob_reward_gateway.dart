@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../features/unlock/reward_ad_gateway.dart';
+import 'ad_consent.dart';
 
 /// Ethical AdMob: voluntary rewarded video ONLY, shown solely after the user
 /// taps "Watch Video to Unlock". No interstitials, no app-open ads, nothing on
@@ -30,13 +31,17 @@ class AdMobRewardGateway implements RewardAdGateway {
   RewardedAd? _ad;
   Completer<RewardedAd?>? _loading;
 
-  /// Initialise the SDK and quietly preload one rewarded ad (nothing is shown).
+  bool get _supported => Platform.isAndroid || Platform.isIOS;
+
+  /// Quietly preloads one rewarded ad where no consent is outstanding. Nothing
+  /// is shown, not even the consent form.
   Future<void> init() async {
-    if (_initialized || !(Platform.isAndroid || Platform.isIOS)) return;
+    if (_supported && await AdConsent.check()) await _start();
+  }
+
+  Future<void> _start() async {
+    if (_initialized) return;
     try {
-      // Google asks for consent before ads where the law requires it (Europe,
-      // UK). Elsewhere this returns at once.
-      if (!await _consent()) return;
       await MobileAds.instance.initialize();
       _initialized = true;
       unawaited(_load());
@@ -45,21 +50,16 @@ class AdMobRewardGateway implements RewardAdGateway {
     }
   }
 
-  Future<bool> _consent() async {
-    final updated = Completer<void>();
-    ConsentInformation.instance.requestConsentInfoUpdate(
-      ConsentRequestParameters(),
-      updated.complete,
-      (e) {
-        debugPrint('Consent update: ${e.message}');
-        updated.complete();
-      },
-    );
-    await updated.future.timeout(const Duration(seconds: 15), onTimeout: () {});
-    await ConsentForm.loadAndShowConsentFormIfRequired((e) {
-      if (e != null) debugPrint('Consent form: ${e.message}');
-    });
-    return ConsentInformation.instance.canRequestAds();
+  /// Lets the user change the ad consent. False if the form could not open.
+  Future<bool> changeConsent() async {
+    final ok = await AdConsent.changeChoice();
+    // An ad that was loaded under the old choice must not be shown.
+    if (ok) {
+      unawaited(_ad?.dispose());
+      _ad = null;
+      if (_initialized && await AdConsent.check()) unawaited(_load());
+    }
+    return ok;
   }
 
   Future<RewardedAd?> _load() {
@@ -88,7 +88,8 @@ class AdMobRewardGateway implements RewardAdGateway {
 
   @override
   Future<bool> showRewarded() async {
-    await init();
+    if (!_supported || !await AdConsent.ask()) return false;
+    await _start();
     if (!_initialized) return false;
     final ad = await _load().timeout(const Duration(seconds: 10), onTimeout: () => null);
     if (ad == null) return false;

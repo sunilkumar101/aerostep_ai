@@ -10,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/routes.dart';
+import '../../core/ads/ad_consent.dart';
+import '../../core/ads/admob_reward_gateway.dart';
 import '../../core/data/backup.dart';
 import '../../core/data/database_provider.dart';
 import '../../core/notifications/reminders.dart';
@@ -172,6 +174,22 @@ class SettingsScreen extends ConsumerWidget {
                   icon: Icons.privacy_tip_outlined,
                   title: 'Privacy policy',
                   onTap: () => launchUrl(Uri.parse(_privacyUrl), mode: LaunchMode.externalApplication),
+                ),
+                ValueListenableBuilder(
+                  valueListenable: AdConsent.canChangeChoice,
+                  builder: (_, canChange, _) => canChange
+                      ? _Row(
+                          icon: Icons.ads_click_rounded,
+                          title: 'Ad privacy choices',
+                          subtitle: 'Change how your data is used for ads',
+                          onTap: () async {
+                            final ok = await AdMobRewardGateway.instance.changeConsent();
+                            if (!ok && context.mounted) {
+                              _say(context, 'Could not open the form. Check your internet and try again.');
+                            }
+                          },
+                        )
+                      : const SizedBox.shrink(),
                 ),
                 FutureBuilder(
                   future: PackageInfo.fromPlatform(),
