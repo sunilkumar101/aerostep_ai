@@ -15,10 +15,11 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
-// AdMob app id: pass -PadmobAppId=ca-app-pub-xxx~yyy (or set it in
-// gradle.properties). Defaults to Google's public TEST app id.
-val admobAppId: String =
-    (project.findProperty("admobAppId") as String?) ?: "ca-app-pub-3940256099942544~3347511713"
+// AdMob app ids are public (they ship inside every APK). Release builds use
+// ours, everything else uses Google's TEST id. Keep the release id in step with
+// the ad unit in lib/core/ads/admob_reward_gateway.dart.
+val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
+val admobReleaseAppId = "ca-app-pub-3262047496692890~8967698911"
 
 android {
     namespace = "com.sunilkhatri.aerostep"
@@ -38,7 +39,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        manifestPlaceholders["admobAppId"] = admobAppId
+        manifestPlaceholders["admobAppId"] = admobTestAppId
     }
 
     signingConfigs {
@@ -54,6 +55,7 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["admobAppId"] = admobReleaseAppId
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
@@ -64,6 +66,8 @@ android {
 }
 
 dependencies {
+    // Recording API on mobile: steps kept on the phone while the app is closed.
+    implementation("com.google.android.gms:play-services-fitness:21.3.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 

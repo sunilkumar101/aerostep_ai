@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_activity_recognition/flutter_activity_recognition.dart';
@@ -9,8 +10,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/aero_database.dart';
 import 'accel_cadence.dart';
+import 'backlog.dart';
 import 'cadence_gate.dart';
+import 'health_dedup.dart';
 import 'health_sync.dart';
+import 'step_recorder.dart';
 import 'streak.dart';
 
 /// Live status published after every ledger change.
@@ -45,7 +49,13 @@ class StepEngine {
     required this.onChanged,
     this.onSteps,
     this.autoPauseVehicles = true,
-  });
+    this.recorder = const StepRecorder(),
+    this.onSensorMissing,
+    Stream<(int, DateTime)> Function()? counter,
+  }) : _counter = counter ?? _phoneCounter;
+
+  static Stream<(int, DateTime)> _phoneCounter() =>
+      Pedometer.stepCountStream.map((e) => (e.steps, e.timeStamp));
 
   final AeroDatabase db;
   final SharedPreferences prefs;
@@ -55,11 +65,16 @@ class StepEngine {
   final void Function(int steps, DateTime at)? onSteps;
   bool autoPauseVehicles;
 
+  /// Real times of steps taken while the app was closed.
+  final StepRecorder recorder;
+  final void Function()? onSensorMissing;
+  final Stream<(int, DateTime)> Function() _counter;
+
   final CadenceGate gate = CadenceGate();
   final AccelCadenceEstimator _accel = AccelCadenceEstimator();
   late final HealthSync health = HealthSync(db);
 
-  StreamSubscription<StepCount>? _stepSub;
+  StreamSubscription<(int, DateTime)>? _stepSub;
   StreamSubscription<Activity>? _activitySub;
   StreamSubscription<AccelerometerEvent>? _accelSub;
   Timer? _tick;
@@ -69,6 +84,16 @@ class StepEngine {
 
   static const _lastRawKey = 'engine_last_raw_steps';
   static const _lastRawAtKey = 'engine_last_raw_at_ms';
+  static const _bootKey = 'engine_boot_count';
+
+  /// The ledger holds every step up to this moment.
+  static DateTime? countedUntil(SharedPreferences prefs) {
+    final ms = prefs.getInt(_lastRawAtKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  static const _healthSyncedKey = 'health_synced_at_ms';
+  int? _boot;
 
   /// Today's steady steps that looked like a ride; the user decides about them.
   static const heldDayKey = 'held_steps_day';
@@ -78,6 +103,7 @@ class StepEngine {
   static Future<void> forgetBaseline(SharedPreferences prefs) async {
     await prefs.remove(_lastRawKey);
     await prefs.remove(_lastRawAtKey);
+    await prefs.remove(_bootKey);
   }
 
   final _rawQueue = <(int, DateTime)>[];
@@ -113,12 +139,44 @@ class StepEngine {
     if (_running) return;
     _running = true;
 
-    _stepSub = Pedometer.stepCountStream.listen(
-      (e) => _onRawCount(e.steps, e.timeStamp),
-      onError: (Object e) => debugPrint('StepEngine step stream error: $e'),
+    // One phone start per process: a restart also ends the app.
+    _boot = await recorder.bootCount();
+    _listenToCounter();
+    unawaited(recorder.subscribe());
+    await _listenToActivity();
+
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+    _healthTimer = Timer.periodic(const Duration(minutes: 15), (_) => syncHealth());
+    unawaited(syncHealth());
+  }
+
+  void _listenToCounter() {
+    _stepSub = _counter().listen(
+      (e) => _onRawCount(e.$1, e.$2),
+      onError: (Object e) {
+        debugPrint('StepEngine step stream error: $e');
+        onSensorMissing?.call();
+      },
       cancelOnError: false,
     );
+  }
 
+  /// Reads the counter again. Android sends no sensor events to an app in the
+  /// background, so after a long pause the last known count is old until the
+  /// next step; registering again delivers the current count straight away.
+  Future<void> resync() => _resyncing ??= _resync().whenComplete(() => _resyncing = null);
+  Future<void>? _resyncing;
+
+  Future<void> _resync() async {
+    if (!_running) return;
+    await _stepSub?.cancel();
+    if (!_running) return;
+    _listenToCounter();
+    unawaited(recorder.subscribe());
+    if (_activitySub == null) await _listenToActivity();
+  }
+
+  Future<void> _listenToActivity() async {
     try {
       // The plugin's permission calls need an Activity, which the background
       // service isolate doesn't have; its event stream only needs a Context.
@@ -130,10 +188,6 @@ class StepEngine {
     } catch (e) {
       debugPrint('StepEngine activity recognition unavailable: $e');
     }
-
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
-    _healthTimer = Timer.periodic(const Duration(minutes: 15), (_) => syncHealth());
-    unawaited(syncHealth());
   }
 
   Future<void> stop() async {
@@ -147,7 +201,16 @@ class StepEngine {
   }
 
   Future<void> syncHealth() async {
-    final n = await health.sync();
+    // After a longer break, also fetch the days since the last sync.
+    final now = DateTime.now();
+    final lastMs = prefs.getInt(_healthSyncedKey);
+    var lookback = const Duration(days: 2);
+    if (lastMs != null) {
+      final gap = now.difference(DateTime.fromMillisecondsSinceEpoch(lastMs)) + const Duration(days: 1);
+      if (gap > lookback) lookback = gap < const Duration(days: 30) ? gap : const Duration(days: 30);
+    }
+    final n = await health.sync(lookback: lookback);
+    if (n > 0) await prefs.setInt(_healthSyncedKey, now.millisecondsSinceEpoch);
     if (n > 0) onChanged(status);
   }
 
@@ -173,12 +236,30 @@ class StepEngine {
     final lastAtMs = prefs.getInt(_lastRawAtKey);
     await prefs.setInt(_lastRawKey, raw);
     await prefs.setInt(_lastRawAtKey, at.millisecondsSinceEpoch);
+    final savedBoot = prefs.getInt(_bootKey);
+    final boot = _boot;
+    if (boot != null) await prefs.setInt(_bootKey, boot);
     if (last == null) return; // first reading establishes the baseline
-    // Counter resets to 0 on reboot.
-    final delta = raw >= last ? raw - last : raw;
+    final lastAt = lastAtMs == null ? at : DateTime.fromMillisecondsSinceEpoch(lastAtMs);
+    final since = at.difference(lastAt);
+    // The counter starts again at 0 when the phone restarts. It may already be
+    // past the old value, so the restart itself has to be noticed too.
+    final restarted = raw < last || (boot != null && savedBoot != null && boot != savedBoot);
+    var delta = restarted ? raw : raw - last;
+
+    List<StepSample>? recorded;
+    DateTime? recordedSince;
+    if (since > const Duration(minutes: bucketMinutes) && (restarted || delta > 0)) {
+      recordedSince = await recorder.recordedSince();
+      if (recordedSince != null) recorded = await recorder.read(lastAt, at);
+      if (restarted && recorded != null) {
+        // Steps between the last reading and the restart are gone from the
+        // counter, but not from the recording.
+        delta = math.max(delta, recordedIn(recorded, lastAt, at).round());
+      }
+    }
     if (delta <= 0) return;
 
-    final since = lastAtMs == null ? Duration.zero : at.difference(DateTime.fromMillisecondsSinceEpoch(lastAtMs));
     final burst = batch.length >= 3 || delta >= 4;
     final backlog = burst && since >= gate.validationWindow;
     final GateDecision d;
@@ -214,8 +295,8 @@ class StepEngine {
     }
     if (d.committed > 0) {
       if (backlog && lastAtMs != null) {
-        // Steps counted while the app was closed: spread them over the gap.
-        for (final (t, n) in spreadBacklog(d.committed, DateTime.fromMillisecondsSinceEpoch(lastAtMs), at)) {
+        // Steps counted while the app was closed go where they were walked.
+        for (final (t, n) in placeBacklog(d.committed, lastAt, at, recorded: recorded, recordedSince: recordedSince)) {
           await db.addPhoneSteps(t, n);
         }
       } else {

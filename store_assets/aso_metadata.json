@@ -32,5 +32,5 @@
     "pedometer without gps"
   ],
   "keyword_source": "Ahrefs Keywords Explorer (Google web search, US + global), 2026-11-17. A proxy for Play Store demand, not Play's own search data.",
-  "release_notes_en_US": "- Fixed steps going missing on treadmills and during fast walks\n- New workouts: Walk, Run, Treadmill, Elliptical and Cycling (pedalling is never counted as steps)\n- Every chart and tip now uses only your own real data\n- New Settings screen: pause counting, add or remove steps, backup and restore, CSV export\n- Optional walk and water reminders\n- Names shown under the bottom tabs"
+  "release_notes_en_US": "- Steps now land on the day you walked them, even if you open the app days later\n- Widgets keep counting while the app is closed and start fresh at midnight\n- The widget now shows distance\n- Steps are kept when your phone restarts\n- The app tells you if a permission is stopping the count\n- Fixed a crash right after an update"
 }

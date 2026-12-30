@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/aero_database.dart';
 import '../data/database_provider.dart';
+import '../pedometer/backlog.dart';
 import '../pedometer/cadence_gate.dart';
 import '../pedometer/pedometer_controller.dart';
 import '../state/app_settings.dart';

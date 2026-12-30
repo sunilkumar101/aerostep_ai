@@ -167,3 +167,16 @@ Developer account: "Chanchal Raj" (personal), signed in as skkhatri2024@gmail.co
 - [x] 1.0.3 approved and available to testers since 2026-12-13
 - [x] 1.0.4 (versionCode 5) sent for review in Closed testing on 2026-12-17
 - [ ] Production access: closed-test conditions met (12 testers, 14 days), but "Apply for production" is owner-only. Owner is the Chanchal Raj account; skkhatri2024@gmail.com (the account used here) cannot apply
+
+## v1.0.5 right day, live widgets, real ads (2026-12-30)
+- [x] Fixed: opening the app after days showed old steps as today's. The phone counter only gives a total, which was averaged over the whole gap. Steps recorded by Google Play services (Recording API on mobile, 10 days, no account, on device) now put each step on the day and hour it was walked; without it the estimate skips the night
+- [x] Fixed: a resumed app kept the last count until the next step (Android sends no sensor events in the background). The counter is read again on resume
+- [x] Fixed: phone restarts are noticed by boot count, not only when the counter is lower; steps before a restart come from the recording
+- [x] Fixed: widgets kept an undated number for days. They now belong to a day, start at 0 after midnight, and add recorded steps every ~15-30 min while the app is closed. Goal, weight and step-length changes reach the widget; cadence (always stale) replaced by distance
+- [x] Health Connect catches up on up to 30 missed days instead of 2; water restarts at midnight while the app is open
+- [x] New card on Home when the permission is off or the phone has no step sensor (it silently showed 0)
+- [x] Release builds use our AdMob app id and rewarded unit; Google consent (UMP) is asked before ads where required
+- [x] `test/backlog_test.dart`, `test/ad_ids_test.dart`; privacy policy section 3 updated
+- [x] Play services without its Body sensors permission no longer posts "Google Play services error"; a card on Home explains it and opens the setting
+- [x] Fixed: crash when the app was opened within seconds of an update (WebView data folder still held by the old process), `WebViewDirGuard`
+- [x] Phone test (Oppo CPH1937, Android 11): 4x2 widget went 214 to 339 with the app closed, app and widget both showed 352 after a phone restart, water button works

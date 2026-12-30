@@ -10,17 +10,15 @@ import '../../features/unlock/reward_ad_gateway.dart';
 /// taps "Watch Video to Unlock". No interstitials, no app-open ads, nothing on
 /// launch or tab switches.
 ///
-/// Ad unit ids default to Google's public test units. Release builds pass the
-/// real ids with `--dart-define=ADMOB_REWARDED_ANDROID=...` /
-/// `--dart-define=ADMOB_REWARDED_IOS=...`.
+/// Android release builds use our own ad unit; every other build uses Google's
+/// public test units. (iOS is not published and has no ad unit yet.)
 class AdMobRewardGateway implements RewardAdGateway {
   AdMobRewardGateway._();
   static final instance = AdMobRewardGateway._();
 
-  static const _androidUnit = String.fromEnvironment(
-    'ADMOB_REWARDED_ANDROID',
-    defaultValue: 'ca-app-pub-3940256099942544/5224354917',
-  );
+  static const testUnit = 'ca-app-pub-3940256099942544/5224354917';
+  static const releaseUnit = 'ca-app-pub-3262047496692890/4149864387';
+  static const _androidUnit = kReleaseMode ? releaseUnit : testUnit;
   static const _iosUnit = String.fromEnvironment(
     'ADMOB_REWARDED_IOS',
     defaultValue: 'ca-app-pub-3940256099942544/1712485313',
@@ -36,12 +34,32 @@ class AdMobRewardGateway implements RewardAdGateway {
   Future<void> init() async {
     if (_initialized || !(Platform.isAndroid || Platform.isIOS)) return;
     try {
+      // Google asks for consent before ads where the law requires it (Europe,
+      // UK). Elsewhere this returns at once.
+      if (!await _consent()) return;
       await MobileAds.instance.initialize();
       _initialized = true;
       unawaited(_load());
     } catch (e) {
       debugPrint('AdMob init failed: $e');
     }
+  }
+
+  Future<bool> _consent() async {
+    final updated = Completer<void>();
+    ConsentInformation.instance.requestConsentInfoUpdate(
+      ConsentRequestParameters(),
+      updated.complete,
+      (e) {
+        debugPrint('Consent update: ${e.message}');
+        updated.complete();
+      },
+    );
+    await updated.future.timeout(const Duration(seconds: 15), onTimeout: () {});
+    await ConsentForm.loadAndShowConsentFormIfRequired((e) {
+      if (e != null) debugPrint('Consent form: ${e.message}');
+    });
+    return ConsentInformation.instance.canRequestAds();
   }
 
   Future<RewardedAd?> _load() {

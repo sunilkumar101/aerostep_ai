@@ -16,6 +16,7 @@ import java.security.MessageDigest
 // FlutterFragmentActivity is required by the Health Connect permission contract.
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        WebViewDirGuard.prepare(applicationContext)
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aerostep/battery")
             .setMethodCallHandler { call, result ->
@@ -24,6 +25,25 @@ class MainActivity : FlutterFragmentActivity() {
                     "requestIgnoreBatteryOptimizations" -> result.success(requestIgnore())
                     "openAutoStart" -> result.success(openFirst(autoStartIntents()))
                     "openOemBatteryManager" -> result.success(openFirst(batteryManagerIntents()))
+                    else -> result.notImplemented()
+                }
+            }
+        val app = applicationContext
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aerostep/steps")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "bootCount" -> result.success(StepRecorder.bootCount(app))
+                    "subscribe" -> StepRecorder.subscribe(app) { result.success(it) }
+                    "canFix" -> result.success(StepRecorder.canFix(this))
+                    "fix" -> result.success(StepRecorder.fix(this))
+                    "recordedSince" -> result.success(StepRecorder.recordedSince(app))
+                    "read" -> {
+                        val from = call.argument<Number>("from")!!.toLong()
+                        val to = call.argument<Number>("to")!!.toLong()
+                        StepRecorder.read(app, from, to) { samples ->
+                            result.success(samples?.map { listOf(it.start, it.end, it.steps.toLong()) })
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

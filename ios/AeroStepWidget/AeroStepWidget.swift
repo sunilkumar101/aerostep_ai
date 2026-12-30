@@ -16,12 +16,12 @@ struct AeroEntry: TimelineEntry {
   let steps: Int
   let goal: Int
   let kcal: Int
-  let cadence: Int
+  let km: Double
   let hydrationMl: Int
 
   var progress: Double { goal > 0 ? min(Double(steps) / Double(goal), 1) : 0 }
 
-  static let placeholder = AeroEntry(date: Date(), steps: 8420, goal: 10000, kcal: 380, cadence: 118, hydrationMl: 1750)
+  static let placeholder = AeroEntry(date: Date(), steps: 8420, goal: 10000, kcal: 380, km: 6.1, hydrationMl: 1750)
 }
 
 struct AeroProvider: TimelineProvider {
@@ -33,19 +33,29 @@ struct AeroProvider: TimelineProvider {
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<AeroEntry>) -> Void) {
     // The app pushes fresh values via HomeWidget.updateWidget; this is a fallback refresh.
-    let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date()
+    let soon = Date().addingTimeInterval(30 * 60)
+    let midnight = Calendar.current.startOfDay(for: Date().addingTimeInterval(24 * 60 * 60))
+    let next = min(soon, midnight)
     completion(Timeline(entries: [read()], policy: .after(next)))
   }
 
   private func read() -> AeroEntry {
     let d = UserDefaults(suiteName: appGroup)
+    // Saved numbers count only for the day they belong to.
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    let today = f.string(from: Date())
+    let isToday = d?.string(forKey: "steps_day") == today
+    let isWaterToday = d?.string(forKey: "water_day") == today
+    let steps = isToday ? (d?.integer(forKey: "steps") ?? 0) : 0
     return AeroEntry(
       date: Date(),
-      steps: d?.integer(forKey: "steps") ?? 0,
+      steps: steps,
       goal: max(d?.integer(forKey: "goal") ?? 10000, 1),
-      kcal: d?.integer(forKey: "kcal") ?? 0,
-      cadence: d?.integer(forKey: "cadence") ?? 0,
-      hydrationMl: d?.integer(forKey: "hydration_ml") ?? 0
+      kcal: isToday ? (d?.integer(forKey: "kcal") ?? 0) : 0,
+      km: Double(steps) * Double(d?.integer(forKey: "stride_cm") ?? 72) / 100_000,
+      hydrationMl: isWaterToday ? (d?.integer(forKey: "hydration_ml") ?? 0) : 0
     )
   }
 }
@@ -137,7 +147,7 @@ struct BentoWidgetView: View {
           .foregroundColor(.white)
           .frame(maxWidth: .infinity).padding(.vertical, 6)
           .background(Capsule().fill(charcoal))
-        Text("\(entry.cadence) SPM")
+        Text(String(format: "%.1f km", entry.km))
           .font(.system(size: 13, weight: .bold)).monospacedDigit()
           .foregroundColor(charcoal)
         Spacer(minLength: 0)
@@ -177,7 +187,7 @@ struct AeroStepBentoWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: AeroProvider()) { BentoWidgetView(entry: $0) }
       .configurationDisplayName("AeroStep Bento")
-      .description("Steps, calories, cadence and 1-tap water logging.")
+      .description("Steps, calories, distance and 1-tap water logging.")
       .supportedFamilies([.systemMedium])
   }
 }

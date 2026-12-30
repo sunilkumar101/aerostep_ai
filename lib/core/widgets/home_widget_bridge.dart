@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../pedometer/streak.dart';
 import '../state/activity_state.dart';
+import '../state/app_settings.dart';
 
 /// Pushes live numbers to the native home-screen widgets (Android RemoteViews
 /// providers + iOS WidgetKit extension) and handles the interactive +250 ml tap.
@@ -26,19 +28,34 @@ abstract final class HomeWidgetBridge {
     }
   }
 
-  static int? _lastSteps;
-  static int? _lastMl;
+  static Object? _last;
 
-  static Future<void> push(ActivitySnapshot a, int hydrationMl) async {
-    if (a.steps == _lastSteps && hydrationMl == _lastMl) return;
-    _lastSteps = a.steps;
-    _lastMl = hydrationMl;
+  /// [countedUntil] is the moment the step total is complete up to; the
+  /// Android widgets add what is walked after it while the app is closed.
+  static Future<void> push(
+    ActivitySnapshot a,
+    int hydrationMl, {
+    required UserProfile profile,
+    required bool paused,
+    DateTime? countedUntil,
+  }) async {
+    // Numbers belong to a day, so a widget never shows old steps as today's.
+    final now = DateTime.now();
+    final day = dayKey(now);
+    final next = (day, a.steps, a.goal, a.kcal, hydrationMl, profile.strideLengthM, profile.weightKg, paused);
+    if (next == _last) return;
+    _last = next;
     try {
       await Future.wait([
+        HomeWidget.saveWidgetData<String>('steps_day', day),
+        HomeWidget.saveWidgetData<String>('steps_at', '${(countedUntil ?? now).millisecondsSinceEpoch}'),
+        HomeWidget.saveWidgetData<int>('stride_cm', (profile.strideLengthM * 100).round()),
+        HomeWidget.saveWidgetData<int>('weight_kg', profile.weightKg.round()),
+        HomeWidget.saveWidgetData<bool>('paused', paused),
+        HomeWidget.saveWidgetData<String>('water_day', day),
         HomeWidget.saveWidgetData<int>('steps', a.steps),
         HomeWidget.saveWidgetData<int>('goal', a.goal),
         HomeWidget.saveWidgetData<int>('kcal', a.kcal),
-        HomeWidget.saveWidgetData<int>('cadence', a.cadenceSpm),
         HomeWidget.saveWidgetData<int>('hydration_ml', hydrationMl),
       ]);
       await _refresh();
@@ -66,6 +83,7 @@ Future<void> homeWidgetInteraction(Uri? uri) async {
   final next = current + ml;
   await prefs.setString('hydration_day', today);
   await prefs.setInt('hydration_ml', next);
+  await HomeWidget.saveWidgetData<String>('water_day', dayKey(n));
   await HomeWidget.saveWidgetData<int>('hydration_ml', next);
   await HomeWidget.updateWidget(
     qualifiedAndroidName: HomeWidgetBridge.androidBento,

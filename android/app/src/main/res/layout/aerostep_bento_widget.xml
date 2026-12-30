@@ -16,6 +16,7 @@
         android:padding="12dp">
 
         <TextView
+            android:id="@+id/widget_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="TODAY"
@@ -28,6 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFeatureSettings="tnum"
+            android:maxLines="1"
             android:text="0"
             android:textColor="#FFFFFF"
             android:textSize="26sp"
@@ -76,12 +78,12 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_cadence"
+            android:id="@+id/widget_distance"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:gravity="center"
-            android:text="0 SPM"
+            android:text="0.0 km"
             android:textColor="#1B1B1D"
             android:textSize="13sp"
             android:textStyle="bold" />

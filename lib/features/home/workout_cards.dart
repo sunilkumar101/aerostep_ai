@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routes.dart';
 import '../../core/pedometer/pedometer_controller.dart';
+import '../../core/pedometer/step_access.dart';
+import '../../core/pedometer/step_recorder.dart';
 import '../../core/state/activity_state.dart';
 import '../../core/state/app_settings.dart';
 import '../../core/state/counting_pause.dart';
@@ -97,6 +99,67 @@ class _RunningCardState extends State<_RunningCard> {
           ),
           const SizedBox(width: 8),
           Text('Open', style: AeroText.bodyMd.copyWith(color: p.accentText, fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown when the phone does not let AeroStep count, instead of a silent 0.
+class StepAccessCard extends ConsumerWidget {
+  const StepAccessCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(stepAccessProvider);
+    if (access == StepAccess.ok) return const SizedBox.shrink();
+    final p = context.aero;
+    final (String title, String body, String? action) = switch (access) {
+      StepAccess.denied => (
+          'Steps are not being counted',
+          'AeroStep needs the "Physical activity" permission to read your phone\'s step counter.',
+          'Allow step counting',
+        ),
+      StepAccess.recorderBlocked => (
+          'Keep widgets up to date',
+          'A sensor permission of Google Play services is off on this phone. Turn it on and AeroStep can put steps on '
+              'the right day and update its widgets while the app is closed.',
+          'Turn on',
+        ),
+      _ => (
+          'This phone has no step sensor',
+          'Connect Health Connect in the Tracker tab to see steps from your watch, or add steps yourself in Settings.',
+          null,
+        ),
+    };
+    return BentoCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: AeroText.titleMd.copyWith(color: p.text, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(body, style: AeroText.bodyMd.copyWith(color: p.textMuted, fontSize: 14)),
+          if (action != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AeroPillButton(
+                  label: action,
+                  onPressed: () => access == StepAccess.denied
+                      ? ref.read(pedometerControllerProvider).requestStepAccess()
+                      : const StepRecorder().fix(),
+                ),
+                if (access == StepAccess.recorderBlocked)
+                  TextButton(
+                    onPressed: () => ref.read(stepAccessProvider.notifier).ignoreRecorder(),
+                    child: Text('Not now', style: AeroText.bodyMd.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

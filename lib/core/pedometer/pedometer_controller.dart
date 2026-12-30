@@ -15,6 +15,7 @@ import '../state/app_settings.dart';
 import 'cadence_gate.dart';
 import 'snapshot_builder.dart';
 import 'streak.dart';
+import 'step_access.dart';
 import 'step_engine.dart';
 
 /// Main-isolate coordinator: runs the [StepEngine] while the app is alive and
@@ -36,6 +37,8 @@ class PedometerController with WidgetsBindingObserver {
   void Function(int steps, DateTime at)? onSteps;
   (GateMode, DateTime)? _workoutMode;
   bool _refreshing = false;
+  bool _refreshAgain = false;
+  String? _day;
 
   AeroDatabase get _db => ref.read(databaseProvider);
 
@@ -46,6 +49,7 @@ class PedometerController with WidgetsBindingObserver {
 
     if (Platform.isAndroid) {
       await Permission.activityRecognition.request();
+      await ref.read(stepAccessProvider.notifier).check();
       await _forgetOtherPhonesCounter();
     }
 
@@ -58,6 +62,7 @@ class PedometerController with WidgetsBindingObserver {
         unawaited(refresh());
       },
       onSteps: (n, at) => onSteps?.call(n, at),
+      onSensorMissing: () => ref.read(stepAccessProvider.notifier).sensorMissing(),
     );
     // A workout restored after a restart must set its mode before any reading.
     final prefs = ref.read(sharedPrefsProvider);
@@ -118,6 +123,15 @@ class PedometerController with WidgetsBindingObserver {
   void _applyMode(DateTime since) {
     final (mode, at) = _mode(since);
     unawaited(_localEngine?.setMode(mode, at));
+  }
+
+  /// Asks for the physical-activity permission, or opens the app's settings
+  /// when Android no longer shows the question.
+  Future<void> requestStepAccess() async {
+    final s = await Permission.activityRecognition.request();
+    if (s.isPermanentlyDenied) await openAppSettings();
+    await ref.read(stepAccessProvider.notifier).check();
+    if (s.isGranted) await _localEngine?.resync();
   }
 
   /// Adds ([delta] > 0) or removes steps by hand. Returns what was changed.
@@ -181,9 +195,17 @@ class PedometerController with WidgetsBindingObserver {
   }
 
   Future<void> refresh() async {
-    if (_refreshing) return;
+    // A change that arrives while the ledger is being read must not be missed.
+    if (_refreshing) {
+      _refreshAgain = true;
+      return;
+    }
     _refreshing = true;
     try {
+      // The app can stay open past midnight: water starts at 0 again too.
+      final day = dayKey(DateTime.now());
+      if (_day != null && _day != day) ref.invalidate(hydrationProvider);
+      _day = day;
       final profile = ref.read(userProfileProvider);
       final prefs = ref.read(sharedPrefsProvider);
       final snap = await SnapshotBuilder(_db).build(
@@ -207,6 +229,10 @@ class PedometerController with WidgetsBindingObserver {
       debugPrint('PedometerController.refresh: $e');
     } finally {
       _refreshing = false;
+      if (_refreshAgain) {
+        _refreshAgain = false;
+        unawaited(refresh());
+      }
     }
   }
 
@@ -236,7 +262,10 @@ class PedometerController with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       // The home-screen widget may have logged water from a background isolate.
       unawaited(_syncWidgetHydration());
+      // Show today's date first, then add what was walked in the meantime.
       unawaited(refresh());
+      unawaited(ref.read(stepAccessProvider.notifier).check());
+      unawaited(_localEngine?.resync());
       unawaited(_localEngine?.syncHealth());
     }
   }

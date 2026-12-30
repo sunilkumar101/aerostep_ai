@@ -30,6 +30,7 @@ class HomeDashboardView extends ConsumerWidget {
         const _SearchRow(),
         const SubViewSwitcher.home(),
         const _CategoryChips(),
+        const StepAccessCard(),
         const CountingPausedCard(),
         _StepHeroCard(a: a),
         const HeldStepsCard(),
