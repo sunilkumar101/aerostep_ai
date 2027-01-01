@@ -1,10 +1,10 @@
 # AeroStep AI: Smart Pedometer & Walk Coach
 
-Flutter app (Android + iOS) · package `com.sunilkhatri.aerostep` · current version **1.0.3 (4)**
+Flutter app (Android + iOS) · package `com.sunilkhatri.aerostep` · current version **1.0.6 (7)**
 
 Accurate, zero-GPS step counter with an anti-shake / vehicle filter, a Gemini-powered walking coach, widgets and a warm "Bento" design.
 
-- Google Play (closed testing): <https://play.google.com/apps/testing/com.sunilkhatri.aerostep>
+- Google Play: <https://play.google.com/store/apps/details?id=com.sunilkhatri.aerostep>
 - Privacy policy: <https://sunilkumar101.github.io/aerostep_ai/privacy-policy.html>
 
 ## Features
